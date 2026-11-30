@@ -15,6 +15,16 @@ version's.
 
 ## [Unreleased]
 
+### Waze's voice prompts play to the end
+
+*Navigation.*
+
+- Waze's spoken instructions are no longer cut off. Waze builds a prompt from short recorded
+  pieces ("400 meters", "turn left", "and then", ...); the end of each piece was dropped, up to
+  half a second, so short pieces were not heard at all.
+- **Saved logs** (Settings > Device > Logs) now include Waze's own log, which records what its
+  voice guidance decides, for example when it chooses not to speak.
+
 ### Updates use the Wi-Fi the device is on
 
 *Settings > Updates.*
@@ -36,6 +46,13 @@ version's.
   sockets use SO_BINDTODEVICE. The release updater follows `allowMetered` too. The
   NetworkManager hooks start the updaters again 45 s after a link comes up, once teslalinux-uplink
   has checked it.
+- ATL c6dd171c: `AudioTrack.stop()` on a streaming track lets the queued frames play out, as
+  AudioFlinger does (it used `snd_pcm_drop`, and ExoPlayer stops a clip right after writing its
+  last frames); a static track still stops at once; frames written while stopped wait for
+  `play()`; `play()` starts from the state stop, pause or an underrun left; the head position
+  reads an underrun stream as fully presented (it read an uninitialized delay).
+- `teslalinux-logs save` adds the app's own log files (`<data>/*/spdlog*.logdata`, the last 8 MB
+  each) as `log/<app>/`.
 
 ## [0.8.0] - 2026-11-25
 

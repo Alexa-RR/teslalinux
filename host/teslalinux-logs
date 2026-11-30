@@ -7,7 +7,8 @@
 #   teslalinux-logs delete NAME     removes one
 #   teslalinux-logs list            the saved ones as JSON (no root needed: the API reads the directory)
 # A snapshot holds: the whole journal of this boot (every service, the app, the kernel), the
-# teslalinux log files (their last 4 MB each), the app's, audio's, car link's and updates' state, the
+# teslalinux log files (their last 4 MB each), the app's own log files (Waze's spdlog, the last 8 MB
+# each), the app's, audio's, car link's and updates' state, the
 # installed release, temperature and throttling, failed units, the network. The car's VIN shows only
 # its last 6 characters. Nothing of /etc/teslalinux (the hotspot password, LTE login, tokens) is in it.
 # The newest KEEP stay (and at most MAX_MB together). Files are 0640 root:tesla in a 0750 root:tesla
@@ -75,6 +76,16 @@ collect() {
     | sed -E 's/"vin": *"[A-HJ-NPR-Z0-9]{11}([A-HJ-NPR-Z0-9]{6})"/"vin":"...\1"/' > "$d/state/carkey.json"
   for f in /var/log/teslalinux/*.log; do
     [[ -f "$f" ]] && tail -c 4M "$f" > "$d/log/$(basename "$f")"
+  done
+  # the app's own log: Waze keeps one in its data directory (spdlog.logdata, rotated to
+  # spdlog.N.logdata) with what the journal never sees, e.g. its voice guidance deciding not to
+  # speak. Its last 8 MB each, as log/<app>/<file>
+  local app
+  for f in "${TESLALINUX_APP_DATA_ROOT:-/var/lib/tesla/android}"/*/*/spdlog*.logdata; do
+    [[ -f "$f" ]] || continue
+    app=$(basename "$(dirname "$(dirname "$f")")")
+    mkdir -p "$d/log/$app"
+    tail -c 8M "$f" > "$d/log/$app/$(basename "$f")"
   done
 }
 
