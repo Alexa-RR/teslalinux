@@ -22,6 +22,8 @@ version's.
 - Waze's spoken instructions are no longer cut off. Waze builds a prompt from short recorded
   pieces ("400 meters", "turn left", "and then", ...); the end of each piece was dropped, up to
   half a second, so short pieces were not heard at all.
+- Waze keeps speaking for the whole drive. After a few pieces it could fall silent until it was
+  restarted: one piece never finished playing, and every later prompt waited behind it.
 - **Saved logs** (Settings > Device > Logs) now include Waze's own log, which records what its
   voice guidance decides, for example when it chooses not to speak.
 
@@ -51,6 +53,11 @@ version's.
   last frames); a static track still stops at once; frames written while stopped wait for
   `play()`; `play()` starts from the state stop, pause or an underrun left; the head position
   reads an underrun stream as fully presented (it read an uninitialized delay).
+- ATL 24829da8: `MediaCodec.flush()` takes back every buffer, as AOSP's does (the input buffers
+  the client holds are offered again after `start()`, callbacks posted before the flush are
+  dropped). It returned only the queued ones, so a codec ExoPlayer reused through `flush()` for
+  the next clip in the same format never offered input again; Waze's SoundManager waited for that
+  clip forever.
 - `teslalinux-logs save` adds the app's own log files (`<data>/*/spdlog*.logdata`, the last 8 MB
   each) as `log/<app>/`.
 
