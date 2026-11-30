@@ -15,6 +15,11 @@ version's.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-30
+
+Waze's voice prompts play to the end and keep coming for the whole drive, and updates use the
+Wi-Fi the device is on.
+
 ### Waze's voice prompts play to the end
 
 *Navigation.*
@@ -1355,7 +1360,10 @@ Wi-Fi and LTE, Audio, GPS, Language and region, Keyboard and App updates.
   and versionCode, keeps the previous version), `tools/appupdate/` (`tlplay`, `teslalinux-appupdate`).
 - The Alpine image (`tools/image/`, `docs/ALPINE-IMAGE.md`), a second, experimental target.
 
-[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v0.6.4...HEAD
+[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/Alexa-RR/teslalinux/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/Alexa-RR/teslalinux/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/Alexa-RR/teslalinux/compare/v0.6.4...v0.7.0
 [0.6.4]: https://github.com/Alexa-RR/teslalinux/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/Alexa-RR/teslalinux/compare/v0.6.1...v0.6.3
 [0.6.1]: https://github.com/Alexa-RR/teslalinux/compare/v0.6.0...v0.6.1
