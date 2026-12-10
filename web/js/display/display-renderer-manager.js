@@ -44,10 +44,20 @@
         cssWidth = cssSize.width;
         cssHeight = cssSize.height;
       } else {
+        // teslalinux: the stream's size is the viewport's rounded to the encoder's steps (width to 64,
+        // height to 32), so its shape differs a little from the window's (the Model 3's 1183x920:
+        // 1088x832, 1.7% wider) and fitting it whole left black bars (5 px top and bottom). A
+        // difference up to FILL_MAX fills the window instead: the picture's edges beyond it (at most
+        // 1.5% a side) are clipped by #home-stage, and touches still map through the picture's own
+        // rectangle. A larger one (a window of another shape) is fitted whole, so nothing of the app's
+        // edges is lost.
+        const FILL_MAX = 0.03;
         const viewport = utils.getViewportSize();
-        const scale = Math.min(viewport.width / safeWidth, viewport.height / safeHeight);
-        cssWidth = Math.max(1, Math.floor(safeWidth * scale));
-        cssHeight = Math.max(1, Math.floor(safeHeight * scale));
+        const sx = viewport.width / safeWidth;
+        const sy = viewport.height / safeHeight;
+        const scale = Math.max(sx, sy) / Math.min(sx, sy) - 1 <= FILL_MAX ? Math.max(sx, sy) : Math.min(sx, sy);
+        cssWidth = Math.max(1, Math.ceil(safeWidth * scale));
+        cssHeight = Math.max(1, Math.ceil(safeHeight * scale));
       }
 
       this.displayRoot.style.width = String(cssWidth) + "px";

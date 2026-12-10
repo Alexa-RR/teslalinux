@@ -15,6 +15,15 @@ version's.
 
 ## [Unreleased]
 
+### No black bars around the map
+
+*The car page.*
+
+- The map now fills the car's browser window. Its picture is a little wider than the window (the
+  device sizes it in steps its video encoder needs), and the page fitted it whole, which left thin
+  black bars at the top and bottom. Now the few pixels beyond the window's sides are cut instead
+  (under 1% of the picture). A window of a quite different shape still shows the whole picture.
+
 ## [0.9.3] - 2026-12-10
 
 The car link connects at home, problems can reach the developer by themselves (opt-in), and the
