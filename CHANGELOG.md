@@ -15,6 +15,10 @@ version's.
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-10
+
+Saved logs reach the developer as your report, and two fixes for the diagnostics.
+
 ### Saved logs reach the developer as your report
 
 *Settings > Device > Logs.*
@@ -1531,7 +1535,8 @@ Wi-Fi and LTE, Audio, GPS, Language and region, Keyboard and App updates.
   and versionCode, keeps the previous version), `tools/appupdate/` (`tlplay`, `teslalinux-appupdate`).
 - The Alpine image (`tools/image/`, `docs/ALPINE-IMAGE.md`), a second, experimental target.
 
-[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.1...v0.9.2
