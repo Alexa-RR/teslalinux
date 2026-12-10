@@ -6,7 +6,8 @@ Device Linking > Link a Device scans a QR code the car page shows), then lists t
 and opens them through PalGate's cloud API (services/gates/palgate.py, docs/GATES.md).
 
     car page --/api/gates*--> services/api/api.py --> this (127.0.0.1:8082) --> PalGate's API
-    browser geolocation --> services/gps/gps.py feed (9997) --> this: auto-open near a gate
+    browser geolocation, or the car's own GPS over Bluetooth (services/carsync) while the car page
+    sends none --> services/gps/gps.py gates feed (9992) --> this: auto-open near a gate
 
 State (TESLALINUX_GATES_DIR, /var/lib/teslalinux/gates, 0700, the service user's):
   account.json   the linked account: phone number, session token, token type (0600; never logged,
@@ -49,7 +50,7 @@ import tlqr
 PORT = int(os.environ.get("TESLALINUX_GATES_PORT", "8082"))
 BIND = os.environ.get("TESLALINUX_GATES_BIND", "127.0.0.1")
 STATE_DIR = os.environ.get("TESLALINUX_GATES_DIR", "/var/lib/teslalinux/gates")
-GPS_FEED = os.environ.get("TESLALINUX_GATES_GPS_FEED", "127.0.0.1:9997")  # "" = no auto-open
+GPS_FEED = os.environ.get("TESLALINUX_GATES_GPS_FEED", "127.0.0.1:9992")  # "" = no auto-open
 API_BASE = os.environ.get("TESLALINUX_GATES_API", palgate.DEFAULT_BASE)
 
 LINK_TIMEOUT_S = 180.0      # how long a QR code stays valid on the page

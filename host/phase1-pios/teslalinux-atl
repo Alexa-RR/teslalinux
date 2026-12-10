@@ -20,9 +20,11 @@ W="${SIZE%%x*}"; rest="${SIZE#*x}"; H="${rest%%@*}"
 # the time it was switched off at (systemd-timesyncd's saved clock), and the network time then moves
 # it forward by however long the car was parked. Waze's own timers (its native loop) then run every
 # tick they missed, hundreds a minute, and the app stays frozen until they caught up: after a night,
-# longer than a drive (car CM4, Dec 2026: a 15 h jump). So the app waits for systemd-timesyncd's first
-# synchronisation, at most TESLALINUX_CLOCK_WAIT seconds (no uplink in a garage must not leave the car
-# without the app; teslalinux-clockguard restarts the app when the clock moves after that, and the
+# longer than a drive (car CM4, Dec 2026: a 15 h jump). So the app waits for the first of: the car's
+# time (teslalinux-carkey sets the clock from the car's over the Bluetooth link, about 2 s after the
+# link is up, and leaves TESLALINUX_CAR_CLOCK_MARK) or systemd-timesyncd's first synchronisation; at
+# most TESLALINUX_CLOCK_WAIT seconds (no uplink in a garage and no link to the car must not leave the
+# car without the app; teslalinux-clockguard restarts the app when the clock moves after that, and the
 # NetworkManager hook 93-teslalinux-clock asks for the network time as soon as an uplink is up).
 # With a working RTC the clock is right from the start and nothing waits: its time is past the saved
 # clock (a battery that ran flat starts it at 1970 again, behind it).
@@ -30,8 +32,9 @@ W="${SIZE%%x*}"; rest="${SIZE#*x}"; H="${rest%%@*}"
 uptime_s() { local up _; read -r up _ < /proc/uptime; echo "${up%.*}"; }
 clock_wait() {
   local cap="${TESLALINUX_CLOCK_WAIT:-30}" synced=/run/systemd/timesync/synchronized
+  local car="${TESLALINUX_CAR_CLOCK_MARK:-/run/teslalinux-carkey/clock-from-car}"
   local saved=/var/lib/systemd/timesync/clock rtc=/sys/class/rtc/rtc0/since_epoch t0 s r
-  [[ -e $synced ]] && return 0
+  [[ -e $synced || -e $car ]] && return 0
   (( cap > 0 )) || return 0
   # only systemd-timesyncd leaves that mark (the Alpine image sets its clock with chrony and an RTC)
   command -v systemctl >/dev/null && systemctl is-active --quiet systemd-timesyncd.service || return 0
@@ -41,13 +44,15 @@ clock_wait() {
     s=$(stat -c %Y "$saved" 2>/dev/null) || s=0
     if [[ $r =~ ^[0-9]+$ ]] && (( r >= s )); then return 0; fi
   fi
-  echo "teslalinux-atl: waiting up to ${cap} s for the network time (no battery clock)" >&2
+  echo "teslalinux-atl: waiting up to ${cap} s for the car's or the network's time (no battery clock)" >&2
   t0=$(uptime_s)
-  while (( $(uptime_s) - t0 < cap )) && [[ ! -e $synced ]]; do sleep 0.25; done
-  if [[ -e $synced ]]; then
+  while (( $(uptime_s) - t0 < cap )) && [[ ! -e $synced && ! -e $car ]]; do sleep 0.25; done
+  if [[ -e $car ]]; then
+    echo "teslalinux-atl: clock set from the car's after $(( $(uptime_s) - t0 )) s" >&2
+  elif [[ -e $synced ]]; then
     echo "teslalinux-atl: clock set from the network after $(( $(uptime_s) - t0 )) s" >&2
   else
-    echo "teslalinux-atl: no network time after ${cap} s, starting anyway (teslalinux-clockguard restarts the app when the clock moves)" >&2
+    echo "teslalinux-atl: no time from the car or the network after ${cap} s, starting anyway (teslalinux-clockguard restarts the app when the clock moves)" >&2
   fi
 }
 [[ "${1:-}" == --compile ]] || clock_wait

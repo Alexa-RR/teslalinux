@@ -23,6 +23,6 @@ start_pre() {
 	# the linked account's token and the gates' settings: the service user's alone
 	checkpath -d -m 0700 -o tesla:tesla /var/lib/teslalinux/gates
 	export TESLALINUX_GATES_BIND=127.0.0.1 TESLALINUX_GATES_PORT=8082
-	export TESLALINUX_GATES_DIR=/var/lib/teslalinux/gates TESLALINUX_GATES_GPS_FEED=127.0.0.1:9997
+	export TESLALINUX_GATES_DIR=/var/lib/teslalinux/gates TESLALINUX_GATES_GPS_FEED=127.0.0.1:9992
 	export PYTHONPATH=/usr/local/lib/teslalinux
 }

@@ -20,6 +20,7 @@ frontend in `web/` works unchanged.
 | `/api/grok*` | 127.0.0.1:8084 | teslalinux only: Grok remote control's settings (`services/grok`, `docs/GROK.md`) |
 | (none) | 127.0.0.1:8083 | teslalinux only: Grok's MCP endpoint, reached by cloudflared only, never routed by nginx |
 | (none) | 127.0.0.1:9993 | teslalinux only: ATL's intent channel (view intents from outside the app), never routed |
+| (none) | 127.0.0.1:9992 | teslalinux only: `gps.py`'s gates feed (the browser's fixes, the car's own while the page sends none), read by `services/gates`, never routed |
 
 Headers upstream sends: `Cross-Origin-Embedder-Policy: credentialless`,
 `Cross-Origin-Opener-Policy: same-origin` (SharedArrayBuffer/wasm for Broadway), `Cache-Control: no-store`

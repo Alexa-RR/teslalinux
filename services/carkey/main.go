@@ -6,7 +6,16 @@
 // (bluez.go) and an infotainment session on it, and reads the car's drive state every DRIVE_EVERY
 // (the route the car's own navigation follows: destination, its coordinates, time and distance to
 // it) and its location (the car's GPS) every second while the car's position is used for the app
-// (carsync.json "carGps"), every 5 s otherwise.
+// (carsync.json "carGps") or for a gate's auto-open (the gates' settings.json: a gate with "auto"
+// "enabled"; the gates take the car's position while the car page sends none), every 5 s otherwise.
+//
+// The car's clock: a board without a battery clock starts with the time it was switched off at, and
+// the app must not start on it (host/phase1-pios/teslalinux-atl). Both states carry the car's own
+// time of the answer; once two answers at least a second apart agree with this device's own elapsed
+// time (a frozen or stale time does not), and while the network has not set the clock yet
+// (/run/systemd/timesync/synchronized), the clock is set from the car's when it is more than 2 s
+// behind, never back, and TESLALINUX_CARKEY_CLOCK_MARK is written: the app then starts without
+// waiting for the network time. Once per start of this service.
 //
 // The rest of the device reads it here, on loopback (services/carsync/carsync.py follows the car's
 // destination into the app and feeds the car's position; services/api/api.py forwards /api/carLink):
@@ -50,12 +59,16 @@ import (
 	universal "github.com/teslamotors/vehicle-command/pkg/protocol/protobuf/universalmessage"
 	"github.com/teslamotors/vehicle-command/pkg/protocol/protobuf/vcsec"
 	"github.com/teslamotors/vehicle-command/pkg/vehicle"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var (
 	stateDir     = env("TESLALINUX_CARKEY_DIR", "/var/lib/teslalinux/carkey")
 	bind         = env("TESLALINUX_CARKEY_BIND", "127.0.0.1:8086")
 	syncSettings = env("TESLALINUX_CARSYNC_SETTINGS", "/var/lib/teslalinux/state/carsync.json")
+	gateSettings = env("TESLALINUX_GATES_SETTINGS", "/var/lib/teslalinux/gates/settings.json")
+	clockMark    = env("TESLALINUX_CARKEY_CLOCK_MARK", "/run/teslalinux-carkey/clock-from-car") // "" = never set the clock
+	timesyncMark = "/run/systemd/timesync/synchronized"
 	vinRe        = regexp.MustCompile(`^[A-HJ-NPR-Z0-9]{17}$`)
 )
 
@@ -119,6 +132,7 @@ type daemon struct {
 	carMu   sync.Mutex       // one request to the car at a time
 	reconf  chan struct{}    // the VIN or key changed
 	pairNow chan struct{}    // a pair request went out: retry the session soon
+	clock   carClock         // the system clock from the car's (the session's goroutine only)
 }
 
 func (d *daemon) set(link, msg string) {
@@ -199,6 +213,99 @@ func carGps() bool {
 		CarGps bool `json:"carGps"`
 	}
 	return json.Unmarshal(b, &s) == nil && s.CarGps
+}
+
+// gatesAuto: whether a gate opens by itself on arrival (the gates' settings.json, services/gates):
+// the gates take the car's position while the car page sends none, at the browser's rate
+func gatesAuto() bool {
+	b, err := os.ReadFile(gateSettings)
+	if err != nil {
+		return false
+	}
+	var s struct {
+		Gates map[string]struct {
+			Auto struct {
+				Enabled bool     `json:"enabled"`
+				Lat     *float64 `json:"lat"`
+				Lon     *float64 `json:"lon"`
+			} `json:"auto"`
+		} `json:"gates"`
+	}
+	if json.Unmarshal(b, &s) != nil {
+		return false
+	}
+	for _, g := range s.Gates {
+		if g.Auto.Enabled && g.Auto.Lat != nil && g.Auto.Lon != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- the system clock from the car's
+
+// setClock sets the system clock (CAP_SYS_TIME: this runs as root); tests replace it
+var setClock = func(t time.Time) error {
+	tv := syscall.NsecToTimeval(t.UnixNano())
+	return syscall.Settimeofday(&tv)
+}
+
+type clockSample struct {
+	car time.Time // the car's time of its answer
+	at  time.Time // ours then, the middle of the request (its monotonic reading is what is compared)
+}
+
+type carClock struct {
+	done bool
+	prev *clockSample
+}
+
+// sample takes the car's time of one answer (sent and got: the request's start and end, ours)
+func (c *carClock) sample(ts *timestamppb.Timestamp, sent, got time.Time) {
+	if c.done || clockMark == "" || ts == nil || !ts.IsValid() {
+		return
+	}
+	if _, err := os.Stat(timesyncMark); err == nil {
+		c.done = true // the network set it: nothing to do until this service starts again
+		return
+	}
+	if got.Sub(sent) > 2*time.Second {
+		return // too slow an answer to say when the car's time was taken
+	}
+	s := &clockSample{car: ts.AsTime(), at: sent.Add(got.Sub(sent) / 2)}
+	p := c.prev
+	c.prev = s
+	if p == nil {
+		return
+	}
+	ours := s.at.Sub(p.at) // monotonic: the wall clock is what may be wrong
+	if ours < time.Second {
+		c.prev = p // too close together to compare: keep the older one
+		return
+	}
+	if d := s.car.Sub(p.car) - ours; d > time.Second || d < -time.Second {
+		return // the car's time did not run with ours (a stale time): wait for two that do
+	}
+	now := time.Now()
+	car := s.car.Add(now.Sub(s.at))
+	behind := car.Sub(now.Round(0)) // wall clocks: how far ours is behind the car's
+	switch {
+	case behind > 2*time.Second:
+		if err := setClock(car); err != nil {
+			log.Printf("the clock is %s behind the car's but was not set: %v", behind.Round(time.Second), err)
+			c.done = true
+			return
+		}
+		log.Printf("the clock was %s behind the car's: set from the car's (%s)", behind.Round(time.Second), car.UTC().Format(time.RFC3339))
+	case behind < -2*time.Second:
+		log.Printf("the car's clock is %s behind this device's: not used", (-behind).Round(time.Second))
+		c.done = true
+		return
+	}
+	if err := os.WriteFile(clockMark, []byte(car.UTC().Format(time.RFC3339)+"\n"), 0o644); err != nil {
+		log.Printf("clock mark: %v", err)
+	}
+	c.done = true
 }
 
 // wait sleeps for dur, or less when the config changes or a pair request went out
@@ -327,7 +434,7 @@ func (d *daemon) session(ctx context.Context, car *vehicle.Vehicle, conn *BluezC
 		}
 		now := time.Now()
 		locEvery := locationSlow
-		if carGps() {
+		if carGps() || gatesAuto() {
 			locEvery = locationFast
 		}
 		var err error
@@ -389,7 +496,9 @@ func (d *daemon) readDrive(ctx context.Context, car *vehicle.Vehicle) error {
 	rctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	d.carMu.Lock()
+	sent := time.Now()
 	data, err := car.GetState(rctx, vehicle.StateCategoryDrive)
+	got := time.Now()
 	d.carMu.Unlock()
 	if err != nil {
 		return err
@@ -398,6 +507,7 @@ func (d *daemon) readDrive(ctx context.Context, car *vehicle.Vehicle) error {
 	if ds == nil {
 		return errors.New("no drive state in the answer")
 	}
+	d.clock.sample(ds.GetTimestamp(), sent, got)
 	dr := &Drive{At: time.Now().Unix(), Gear: gear(ds.GetShiftState()), SpeedKph: float64(ds.GetSpeedFloat()) * mphToKph,
 		Destination: ds.GetActiveRouteDestination()}
 	// a route is active while it has a name or time left: the car keeps the last route's coordinates
@@ -422,7 +532,9 @@ func (d *daemon) readLocation(ctx context.Context, car *vehicle.Vehicle) error {
 	rctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	d.carMu.Lock()
+	sent := time.Now()
 	data, err := car.GetState(rctx, vehicle.StateCategoryLocation)
+	got := time.Now()
 	d.carMu.Unlock()
 	if err != nil {
 		return err
@@ -431,6 +543,7 @@ func (d *daemon) readLocation(ctx context.Context, car *vehicle.Vehicle) error {
 	if ls == nil {
 		return errors.New("no location state in the answer")
 	}
+	d.clock.sample(ls.GetTimestamp(), sent, got)
 	loc := &Location{At: time.Now().Unix(), Lat: float64(ls.GetLatitude()), Lon: float64(ls.GetLongitude()),
 		Heading: float64(ls.GetHeading()), Valid: ls.GetEstimatedGpsValid(), Accuracy: float64(ls.GetGeoAccuracy())}
 	if ls.GetNativeLocationSupported() && (ls.GetNativeLatitude() != 0 || ls.GetNativeLongitude() != 0) {

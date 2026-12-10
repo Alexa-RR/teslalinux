@@ -28,6 +28,17 @@ version's.
   Without a signal it starts after 30 seconds at most, and is restarted by itself when the clock
   is set later, instead of freezing.
 - With a working battery clock (RTC) nothing waits: Waze starts as before.
+- With the car linked (Settings > Tesla), the time also comes from the car itself over Bluetooth,
+  about 2 seconds after the link is up: Waze starts on the right time in a garage without signal
+  too.
+
+### Gates open by themselves without the car page
+
+*Settings > Gates.*
+
+- A gate set to open when you arrive now opens with the car page closed: the position then comes
+  from the car itself over Bluetooth (Settings > Tesla), whether or not Waze uses the car's GPS.
+  While the car page is open, its position is used, as before.
 
 ### Platform
 
@@ -37,6 +48,13 @@ version's.
   restarts the app when the clock moves more than `TESLALINUX_CLOCK_JUMP` (120 s) from it; the
   NetworkManager hook `93-teslalinux-clock` restarts systemd-timesyncd when an uplink comes up
   before the first synchronisation (it retried only every 30 s).
+- `teslalinux-carkey` sets the clock from `DriveState`/`LocationState.timestamp` (two answers that
+  run with the device's monotonic clock, only forward, before timesyncd) and leaves
+  `/run/teslalinux-carkey/clock-from-car`, which the launcher's wait also ends on; it reads the
+  location every second while a gate has auto-open on.
+- `gps.py` has a gates feed (9992): the browser's fixes, the car's while the browser sent none for
+  3 s; carsync sends every car fix, `"app": "false"` when Waze does not use the car's position;
+  `teslalinux-gates` reads that feed instead of Waze's (9997).
 
 ## [0.8.1] - 2026-11-30
 

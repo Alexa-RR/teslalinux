@@ -13,9 +13,10 @@ the route the car's own navigation follows, and the car's GPS. This reads that e
     agree, so one picked and changed again right away is not sent twice. When the car's route ends
     (arrived, or cancelled on its screen), the app's drive to it ends too (Car mode; Phone mode has
     no path for that from outside the app). A drive the driver starts in the app itself is left alone.
-  * feeds the car's GPS to the app (settings "carGps", off by default): each new fix of the car goes
-    to the GPS bridge (services/gps/gps.py) as one more source; while the car's fixes come, the
-    bridge passes them and drops the browser's.
+  * feeds the car's GPS to the GPS bridge (services/gps/gps.py), every new fix while the car is
+    linked: for the app when it uses the car's position (settings "carGps", off by default; while
+    those come, the bridge passes them and drops the browser's), else marked "app": "false", for
+    the gates' auto-open alone, which takes the car's fixes while the car page sends none.
 
 Settings: TESLALINUX_CARSYNC_SETTINGS (/var/lib/teslalinux/state/carsync.json, written by the API):
 {"follow": bool, "carGps": bool}. Status for the API: TESLALINUX_CARSYNC_STATUS
@@ -229,19 +230,24 @@ def app_stop():
 
 # ------------------------------------------------------------------ the car's GPS
 
-def fix_message(loc, drive, now=None):
+def fix_message(loc, drive, now=None, app=True):
     """The GPS bridge's browser message (all strings, docs/UPSTREAM-NOTES.md) for a car fix, marked
-    as the car's; None when the fix is stale or not valid. The car's accuracy field reads 9999.99
-    even with a good fix, so accuracy goes as unknown (the app's reader then assumes 10 m)."""
+    as the car's, and with "app": "false" when the app does not use the car's position (the gates
+    still do while the car page sends none); None when the fix is stale or not valid. The car's
+    accuracy field reads 9999.99 even with a good fix, so accuracy goes as unknown (the app's reader
+    then assumes 10 m)."""
     now = time.time() if now is None else now
     if not isinstance(loc, dict) or not loc.get("valid") or now - (loc.get("at") or 0) > FIX_FRESH_S:
         return None
     speed = "null"
     if isinstance(drive, dict) and now - (drive.get("at") or 0) <= FIX_FRESH_S and isinstance(drive.get("speedKph"), (int, float)):
         speed = "%.2f" % (drive["speedKph"] / 3.6)
-    return json.dumps({"latitude": "%.7f" % loc["lat"], "longitude": "%.7f" % loc["lon"], "speed": speed,
-                       "bearing": "%.1f" % loc.get("heading", 0), "vertical_accuracy": "null",
-                       "timestamp": str(int(loc.get("carAt") or now * 1000)), "source": "car"})
+    msg = {"latitude": "%.7f" % loc["lat"], "longitude": "%.7f" % loc["lon"], "speed": speed,
+           "bearing": "%.1f" % loc.get("heading", 0), "vertical_accuracy": "null",
+           "timestamp": str(int(loc.get("carAt") or now * 1000)), "source": "car"}
+    if not app:
+        msg["app"] = "false"
+    return json.dumps(msg)
 
 
 class GpsFeed:
@@ -290,11 +296,12 @@ def main():
         if st and st.get("link") == "connected":
             with lock:
                 follower.observe(st.get("drive"), s["follow"])
-            if s["carGps"]:
-                msg = fix_message(st.get("location"), st.get("drive"))
-                feed.send(msg)
-                feeding = msg is not None and feed.ws is not None
-        if not s["carGps"]:
+            # every fix of the car, for the app when it uses the car's position, and for the gates'
+            # auto-open while the car page sends none (the GPS bridge decides)
+            msg = fix_message(st.get("location"), st.get("drive"), app=s["carGps"])
+            feed.send(msg)
+            feeding = s["carGps"] and msg is not None and feed.ws is not None
+        else:
             feed.close()
         status = {"sent": follower.sent, "lastAction": follower.last_action, "gpsFeeding": feeding}
         if status != last_written:

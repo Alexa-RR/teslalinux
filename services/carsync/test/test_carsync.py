@@ -202,6 +202,10 @@ class FixTest(unittest.TestCase):
         self.assertEqual(m, {"latitude": "31.7719590", "longitude": "35.2170180", "speed": "10.00", "bearing": "144.0",
                              "vertical_accuracy": "null", "timestamp": "99930", "source": "car"})
 
+    def test_a_fix_the_app_does_not_use_is_marked_for_the_gates(self):
+        m = json.loads(carsync.fix_message(self.LOC, None, now=101, app=False))
+        self.assertEqual((m["source"], m["app"]), ("car", "false"))
+
     def test_stale_or_invalid_fixes_and_stale_speed(self):
         self.assertIsNone(carsync.fix_message(self.LOC, None, now=100 + carsync.FIX_FRESH_S + 1))
         self.assertIsNone(carsync.fix_message(dict(self.LOC, valid=False), None, now=100))
