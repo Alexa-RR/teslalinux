@@ -661,21 +661,61 @@ class LogsSend(unittest.TestCase):
             self.assertEqual(json.loads(call("logsSend")[2]), {"available": True})
             got = {}
 
-            def fake_send(dsn, path, tags, message=None, release=None, **_):
+            def fake_send(dsn, message, tags, release=None, path=None, **_):
                 got.update(dsn=dsn, path=path, tags=tags, release=release, data=open(path, "rb").read())
                 return "7F3A2C91"
-            real = api.sentrylogs.send
-            api.sentrylogs.send = fake_send
+            real = api.sentrylogs.send_event
+            api.sentrylogs.send_event = fake_send
             try:
                 code, _, body = call("logsSend", "POST", json.dumps({"note": "no  voice\n on the drive"}), "application/json")
             finally:
-                api.sentrylogs.send = real
+                api.sentrylogs.send_event = real
             self.assertEqual(json.loads(body), {"ok": True, "message": "Sent", "code": "7F3A2C91"})
             self.assertEqual((got["dsn"], got["release"], got["data"]), ("https://abc123@o1.ingest.sentry.io/42", "v0.9.3", b"gz"))
             self.assertEqual((got["tags"]["note"], got["tags"]["dist_version"]), ("no voice on the drive", "20261210-abc"))
             for bad in ({"note": 5}, {"other": 1}, []):
                 self.assertEqual(call("logsSend", "POST", json.dumps(bad), "application/json")[0], 500, bad)
         finally:
+            if saved is None:
+                os.remove(manifest)
+            else:
+                with open(manifest, "w") as f:
+                    f.write(saved)
+            for n in os.listdir(LOGS_DIR):
+                os.remove(os.path.join(LOGS_DIR, n))
+            if os.path.exists(os.environ["TESLALINUX_DIAG_ENV"]):
+                os.remove(os.environ["TESLALINUX_DIAG_ENV"])
+
+    def test_saving_logs_reports_to_the_developer_when_sharing(self):
+        manifest = os.environ["TESLALINUX_DIST_MANIFEST"]
+        saved = open(manifest).read() if os.path.exists(manifest) else None
+        got = []
+
+        def fake_send(dsn, message, tags, **kw):
+            got.append((message, tags, kw))
+            return "1A2B3C4D"
+        real = api.sentrylogs.send_event
+        api.sentrylogs.send_event = fake_send
+        try:
+            with open(manifest, "w") as f:
+                f.write("format=1\nrelease=v0.9.5\nsentry_dsn=https://abc123@o1.ingest.sentry.io/42\n")
+            # sharing off: saved only
+            code, _, body = call("logs", "POST", json.dumps({"action": "save", "reason": "froze at the gate"}), "application/json")
+            res = json.loads(body)
+            self.assertEqual((res["ok"], "sentCode" in res, got), (True, False, []))
+            call("diagnostics", "POST", json.dumps({"share": True}), "application/json")
+            code, _, body = call("logs", "POST", json.dumps({"action": "save", "reason": "froze  at the gate"}), "application/json")
+            res = json.loads(body)
+            self.assertEqual((res["ok"], res["sentCode"], res["sendError"]), (True, "1A2B3C4D", None))
+            message, tags, kw = got[0]
+            self.assertEqual((message, tags["rule"], kw["level"]), ("Driver's report: froze at the gate", "manual", "warning"))
+            self.assertTrue(kw["path"].endswith(res["name"]))
+            # a send that fails still saves, and says why
+            api.sentrylogs.send_event = lambda *a, **k: (_ for _ in ()).throw(api.sentrylogs.SendError("No internet: x"))
+            res = json.loads(call("logs", "POST", json.dumps({"action": "save"}), "application/json")[2])
+            self.assertEqual((res["ok"], res["sentCode"], res["sendError"]), (True, None, "No internet: x"))
+        finally:
+            api.sentrylogs.send_event = real
             if saved is None:
                 os.remove(manifest)
             else:

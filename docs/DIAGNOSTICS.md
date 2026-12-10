@@ -11,6 +11,9 @@ project (the release workflow's secret `SENTRY_DSN`).
     (see the list below);
   - the map gets a **Send logs** button (a bug): it says what the logs hold, sends them on Send, and
     shows a code (`7F3A 2C91`) to tell the developer;
+  - **Save logs now** (Settings > Device > Logs) also sends the saved logs, with what the driver
+    typed in "What happened?", as the driver's report: its own Sentry issue, titled with those
+    words, and the code shown on the row;
   - the system journal is kept on disk (the last 200 MB) instead of only in RAM, so what came before
     a freeze, a restart or a power cut is not lost. Turning it off deletes what was kept.
 - **Waze debug logging** (off by default): Waze's own log at its most detailed (its voice guidance,
@@ -40,6 +43,7 @@ tester's code is the `code` tag: search `code:7F3A2C91`. The log snapshot is the
 | `carlink` | 4 failed connections to the car in 15 minutes while it was there, or the Wi-Fi paused for it did not come back | warning or error |
 | `gate-failed` | a gate did not open | warning |
 | `update-failed` | a release or app update rolled back or failed its health check | error |
+| `manual` | the driver saved logs (Save logs now), with what happened in their words: each one its own issue | warning, yes |
 | `throttled` | the firmware's under-voltage, throttling or temperature-limit flags (once a boot) | warning |
 
 Each event carries the matched lines, the last 100 journal lines before it (Sentry's breadcrumbs),

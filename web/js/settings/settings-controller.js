@@ -3020,6 +3020,15 @@
           UI.status(save).err(r.message || "Not saved");
           return;
         }
+        // with Share diagnostics on, the save also went to the developer as the driver's report
+        if (r.sentCode) {
+          UI.status(save).ok("Saved and sent to the developer. Code " + String(r.sentCode).replace(/(.{4})(?=.)/g, "$1 "), true);
+          return;
+        }
+        if (r.sendError) {
+          UI.status(save).err("Saved, but not sent to the developer: " + r.sendError);
+          return;
+        }
         UI.status(save).ok("Saved", true);
         global.setTimeout(() => token === this._renderToken && this._rerender(), 800);
       });

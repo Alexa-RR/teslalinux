@@ -127,7 +127,9 @@ The settings page's Status, Network and System update sections (new routes only)
 Saved logs (host/teslalinux-logs), new routes only:
 * GET  /api/logs          the saved snapshots, newest first: [{name, size, at, reason}]
 * POST /api/logs          JSON {"action": "save", "reason"?} | {"action": "delete", "name"}: the root
-                          helper (one sudoers rule); {ok, message, name (the new one), logs}
+                          helper (one sudoers rule); {ok, message, name (the new one), logs}; a save
+                          with Share diagnostics on also goes to the developer as the driver's
+                          report (sentCode, or sendError, in the answer)
 * GET  /api/logsFile?name=NAME   one snapshot (tar.gz) as a download; 404 for any other name
 * GET  /api/logsSend      {"available": the map's Send logs shows: the release can send logs (a Sentry DSN
                           in its MANIFEST) and Share diagnostics is on}
@@ -1173,6 +1175,32 @@ def logs_send_state():
 _send_lock = threading.Lock()
 
 
+def _send_snapshot(dsn, name, note, message, rule, level="info"):
+    """one saved snapshot (LOGS_DIR/name) as a Sentry event; its code. Raises sentrylogs.SendError."""
+    m = _manifest_fields()
+    tags = {"release_tag": m.get("release"), "dist_version": m.get("version"), "note": note, "rule": rule,
+            "model": (_read("/proc/device-tree/model") or "").strip("\0 \n")}
+    code = sentrylogs.send_event(dsn, message, tags, release=m.get("release"), level=level,
+                                 path=os.path.join(LOGS_DIR, name), extra={"what happened": note} if note else None)
+    print("teslalinux-api: logs %s sent, code %s" % (name, code), flush=True)
+    return code
+
+
+def report_saved_logs(name, reason):
+    """Save logs now (POST /api/logs save) with Share diagnostics on: the driver's report of what
+    happened goes to the developer as its own Sentry issue (its title is the driver's words; each
+    one stands alone), with the snapshot attached. (code, None) when sent, (None, why) when not,
+    (None, None) when sharing is off."""
+    dsn = sentry_dsn()
+    if not sentrylogs.parse_dsn(dsn) or not diagnostics_choices()["share"]:
+        return None, None
+    note = " ".join((reason or "").split())[:200]
+    try:
+        return _send_snapshot(dsn, name, note, "Driver's report: %s" % (note or "logs saved"), "manual", "warning"), None
+    except sentrylogs.SendError as e:
+        return None, str(e)
+
+
 def logs_send(req):
     """POST /api/logsSend {"note"?}: a new snapshot sent to the developer's Sentry project.
     (ok, message, code or None); None for a bad request."""
@@ -1190,14 +1218,10 @@ def logs_send(req):
         ok, msg, name = logs_action({"action": "save", "reason": ("sent: " + note) if note else "sent to the developer"})
         if not ok or not name:
             return False, msg if not ok else "The logs were not saved.", None
-        m = _manifest_fields()
-        tags = {"release_tag": m.get("release"), "dist_version": m.get("version"), "note": note,
-                "model": (_read("/proc/device-tree/model") or "").strip("\0 \n")}
         try:
-            code = sentrylogs.send(dsn, os.path.join(LOGS_DIR, name), tags, release=m.get("release"))
+            code = _send_snapshot(dsn, name, note, "Logs sent from the car page", "send-logs")
         except sentrylogs.SendError as e:
             return False, str(e), None
-        print("teslalinux-api: logs %s sent, code %s" % (name, code), flush=True)
         return True, "Sent", code
     finally:
         _send_lock.release()
@@ -2846,7 +2870,14 @@ class Handler(BaseHTTPRequestHandler):
             res = logs_action(req)
             if res is None:
                 return self._error()
-            return self._json({"ok": res[0], "message": res[1], "name": res[2], "logs": saved_logs()})
+            out = {"ok": res[0], "message": res[1], "name": res[2]}
+            # the driver's report to the developer, with Share diagnostics on
+            if res[0] and res[2] and req.get("action") == "save":
+                code, why = report_saved_logs(res[2], req.get("reason", ""))
+                if code or why:
+                    out.update(sentCode=code, sendError=why)
+            out["logs"] = saved_logs()
+            return self._json(out)
         if route == "logsSend":
             try:
                 req = json.loads(body.decode("utf-8") or "null")

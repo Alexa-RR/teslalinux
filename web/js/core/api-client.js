@@ -327,7 +327,8 @@
         body = null;
       }
       if (body && typeof body === "object") {
-        return { ok: response.ok && body.ok !== false, message: String(body.message || "") };
+        // the answer's other fields too (e.g. sentCode of a saved log), for the callers that use them
+        return { ...body, ok: response.ok && body.ok !== false, message: String(body.message || "") };
       }
       return { ok: response.ok, message: response.ok ? "" : "HTTP " + response.status };
     }

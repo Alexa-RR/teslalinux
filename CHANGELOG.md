@@ -15,6 +15,14 @@ version's.
 
 ## [Unreleased]
 
+### Saved logs reach the developer as your report
+
+*Settings > Device > Logs.*
+
+- With Share diagnostics on, **Save logs now** also sends the logs to the developer, with what you
+  typed under "What happened?" as the report's title. The row shows the code to tell the
+  developer. Each report stands on its own. With Share diagnostics off, saving works as before.
+
 ### Fixed
 
 - A car page that went away while waiting for an answer (a reload, the gates' long poll) no longer
