@@ -4,7 +4,11 @@
   const TAHtml = (global.TAHtml = global.TAHtml || {});
 
   TAHtml.constants = {
-    DEFAULT_NON_RESPONSIVE_SIZE: { width: 1088, height: 832 },
+    // teslalinux: the Model 3's and Y's browser window has the shape 1183x920 (docs/CAR-SCREENS.md);
+    // 1072x832 keeps it within a pixel for H.264 (steps of 16), and JPEG's steps of 64 make it the
+    // 1088x832 its YUV path needs (display-controller.js _calculateOptimalSize). 1088x832 left a black
+    // band around the map, or Waze's edges cut when filled.
+    DEFAULT_NON_RESPONSIVE_SIZE: { width: 1072, height: 832 },
     RESIZE_COOLDOWN_MS: 1000,
     NATIVE_RESOLUTION_PRESET: 5, // teslalinux: utils.nativeDisplaySize
     TOUCH_SLOT_COUNT: 10,

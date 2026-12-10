@@ -450,12 +450,18 @@
         height *= scale;
       }
 
-      width = utils.alignUp(width, 64);
-      height = utils.alignUp(height, 32);
+      // teslalinux: the steps the encoder takes. tacomp's YUV path (JPEG) needs widths of 64 and heights
+      // of 16 (services/display/src/main.c, yuv_size_ok); H.264 gets RGB and takes macroblocks of 16,
+      // so its picture keeps the window's shape within a pixel (the Model 3's 1183x920: 1072x832, where
+      // steps of 64 made 1088x832, 1.7% wider: bars, or Waze's edges cut)
+      const stepW = isH264 ? 16 : 64;
+      const stepH = isH264 ? 16 : 32;
+      width = utils.alignUp(width, stepW);
+      height = utils.alignUp(height, stepH);
 
       if (height <= 480) {
         height = 512;
-        width = utils.alignUp(height * aspectRatio, 64);
+        width = utils.alignUp(height * aspectRatio, stepW);
       }
 
       if (width < minSide) {
