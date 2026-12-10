@@ -2,8 +2,10 @@
 // docs/GATES.md; README.teslalinux.md, "Gates"). A gate button stands among the page's own map
 // buttons (#home-controls, both interfaces): with one gate shown it opens that gate at once, with
 // more it opens a tray of them, each a one-tap open. Every open shows what happens (Sending,
-// Opened, or why it failed) on the button or row and in a notice at the top; an auto-open the
-// device makes near a gate shows the same notice (the events long poll). The settings page's
+// then a card in the middle of the map: opened, or why not) on the button or row; an auto-open the
+// device makes near a gate shows the same card (the events long poll), and so does an open or a
+// failure of the last CATCHUP_S seconds that happened while the page was closed, once, when it
+// opens (the last one shown is remembered in localStorage). The settings page's
 // Gates section (js/settings/settings-gates.js) uses this module's API calls and its state.
 (function (global) {
   "use strict";
@@ -12,6 +14,33 @@
   const BASE = "/api";
   const STATE_EVERY_MS = 60000;
   const NOTICE_MS = 4500;
+  const CARD_MS = 6000;
+  const CARD_ERR_MS = 10000;
+  const CATCHUP_S = 180;
+  const SEEN_KEY = "tl.gates.seenAt";
+
+  /** the time (the device's clock) of the last event a card showed, kept across page loads */
+  function seenAt() {
+    try {
+      return Number(global.localStorage.getItem(SEEN_KEY)) || 0;
+    } catch (_e) {
+      return 0;
+    }
+  }
+  function rememberSeen(at) {
+    try {
+      if (at > seenAt()) global.localStorage.setItem(SEEN_KEY, String(at));
+    } catch (_e) {
+      // without storage a later page load may show it once more
+    }
+  }
+
+  /** an event's age in words */
+  function ago(s) {
+    if (s < 45) return "just now";
+    const m = Math.round(s / 60);
+    return m <= 1 ? "a minute ago" : m + " minutes ago";
+  }
 
   /** {status, body}; body is the JSON answer or null; never throws */
   async function call(method, route, payload) {
@@ -72,6 +101,8 @@
       this.busy = new Map(); // gate id -> "sending" | "ok" | "err"
       this._noticeTimer = null;
       this._trayTimer = null;
+      this.card = null;
+      this._cardTimer = null;
     }
 
     initialize() {
@@ -82,6 +113,11 @@
       this.notice.setAttribute("role", "status");
       this.notice.setAttribute("aria-live", "assertive");
       doc.body.append(this.notice);
+      this.card = el("div", "gates-card");
+      this.card.hidden = true;
+      this.card.setAttribute("role", "alert");
+      this.card.addEventListener("click", () => this.hideCard());
+      doc.body.append(this.card);
       doc.addEventListener("pointerdown", (e) => {
         if (this.tray && !this.tray.hidden && !this.tray.contains(e.target) && !(this.button && this.button.contains(e.target))) this.closeTray();
       });
@@ -107,7 +143,7 @@
 
     _setState(st) {
       this.state = st;
-      if (st && this.seq === null) this.seq = st.seq || 0;
+      if (st && this.seq === null && !this._catching) this._catchUp(st);
       this._drawButton();
       if (this.tray && !this.tray.hidden) this._drawTray();
       this.listeners.forEach((f) => {
@@ -178,9 +214,9 @@
       const r = await call("POST", "gatesOpen", { id: gate.id });
       const ok = r.status === 200 && r.body && r.body.ok;
       if (r.body && r.body.event) this.mine.add(r.body.event.seq);
-      const message = ok ? gateName(gate) + " opened" : gateName(gate) + " did not open: " + why(r);
       this._busy(gate.id, ok ? "ok" : "err", ok ? null : why(r));
-      this.showNotice(ok ? "ok" : "err", message);
+      if (r.body && r.body.event) rememberSeen(r.body.event.at);
+      this.showCard(ok, ok ? gateName(gate) + " opened" : gateName(gate) + " did not open", ok ? "Opened from this screen" : why(r));
       if (ok && this.tray && !this.tray.hidden) {
         global.clearTimeout(this._trayTimer);
         this._trayTimer = global.setTimeout(() => this.closeTray(), 2500);
@@ -316,6 +352,63 @@
       if (kind !== "sending") this._noticeTimer = global.setTimeout(() => (n.hidden = true), kind === "err" ? NOTICE_MS * 2 : NOTICE_MS);
     }
 
+    /** a finished open, large in the middle of the map; a tap or CARD_MS (failures: longer) hides it */
+    showCard(ok, title, detail) {
+      const c = this.card;
+      if (!c) return;
+      global.clearTimeout(this._cardTimer);
+      global.clearTimeout(this._noticeTimer);
+      if (this.notice) this.notice.hidden = true;
+      const ms = ok ? CARD_MS : CARD_ERR_MS;
+      c.className = "gates-card is-" + (ok ? "ok" : "err") + (doc.body.classList.contains("carapp-page-graphite") ? " graphite" : "") +
+        (doc.body.classList.contains("carapp-page-night") ? " night" : "");
+      c.style.setProperty("--gt-card-ms", ms + "ms");
+      const badge = el("div", "gates-card-badge");
+      const mark = el("span", "gates-card-mark");
+      mark.append(icon(ok ? "check_circle" : "cancel"));
+      badge.append(icon("garage"), mark);
+      const time = el("div", "gates-card-time");
+      time.append(el("span"));
+      c.replaceChildren(badge, el("div", "gates-card-title", title), el("div", "gates-card-detail", detail), time);
+      // shown again from the start (its entrance and its time bar) when one was still up
+      c.hidden = true;
+      void c.offsetWidth;
+      c.hidden = false;
+      this._cardTimer = global.setTimeout(() => this.hideCard(), ms);
+    }
+
+    hideCard() {
+      global.clearTimeout(this._cardTimer);
+      if (this.card) this.card.hidden = true;
+    }
+
+    /** the card of one event the device reports (age: seconds since it happened, by the device's clock) */
+    _eventCard(ev, age, more) {
+      const name = ev.name || "Gate";
+      const when = age == null ? null : ago(age);
+      let detail;
+      if (ev.ok) detail = (ev.kind === "auto" ? "Opened automatically as you arrived" : "Opened from another screen") + (when && when !== "just now" ? ", " + when : "");
+      else detail = (when && when !== "just now" ? when[0].toUpperCase() + when.slice(1) + ": " : "") + ev.message;
+      if (more) detail += " (and " + more + " more)";
+      this.showCard(ev.ok, ev.ok ? name + " opened" : name + " did not open", detail);
+      rememberSeen(ev.at);
+    }
+
+    /** at the page's start: an open or a failure of the last CATCHUP_S seconds the page did not show */
+    async _catchUp(st) {
+      this._catching = true;
+      const from = Math.max(0, (st.seq || 0) - 10);
+      const r = st.linked ? await call("GET", "gatesEvents?after=" + from + "&wait=0") : null;
+      const now = r && r.body && typeof r.body.now === "number" ? r.body.now : null;
+      const missed = now == null ? [] : (r.body.events || []).filter((ev) => now - ev.at <= CATCHUP_S && ev.at > seenAt());
+      if (missed.length) {
+        const last = missed[missed.length - 1];
+        this._eventCard(last, Math.max(0, now - last.at), missed.length - 1);
+      }
+      this.seq = r && r.body && typeof r.body.seq === "number" ? r.body.seq : st.seq || 0;
+      this._catching = false;
+    }
+
     /** opens made by the device (auto-open) or by another page: the events long poll */
     async _watchEvents() {
       for (;;) {
@@ -330,9 +423,7 @@
         }
         for (const ev of r.body.events || []) {
           if (this.mine.delete(ev.seq)) continue;
-          const name = ev.name || "Gate";
-          if (ev.kind === "auto") this.showNotice(ev.ok ? "ok" : "err", ev.ok ? name + " opened automatically" : name + " did not open automatically: " + ev.message);
-          else this.showNotice(ev.ok ? "ok" : "err", ev.ok ? name + " opened" : name + " did not open: " + ev.message);
+          this._eventCard(ev, null, 0);
           if (ev.gate) this._busy(ev.gate, ev.ok ? "ok" : "err", ev.ok ? null : ev.message);
         }
         // the service's own count (it starts again from 0 when the service restarts)

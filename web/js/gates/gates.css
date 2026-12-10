@@ -43,7 +43,8 @@ body.carapp-page-graphite #home-gates-button.is-sending::after {
 
 /* ---------- tokens ---------- */
 .gates-tray,
-.gates-notice {
+.gates-notice,
+.gates-card {
   --gt-surface: #1e2125;
   --gt-raised: #2b2f34;
   --gt-pressed: #3a3f46;
@@ -60,7 +61,8 @@ body.carapp-page-graphite #home-gates-button.is-sending::after {
 }
 
 body.carapp-page-graphite .gates-tray,
-.gates-notice.graphite {
+.gates-notice.graphite,
+.gates-card.graphite {
   --gt-surface: rgba(250, 250, 251, 0.92);
   --gt-raised: rgba(20, 20, 30, 0.055);
   --gt-pressed: rgba(20, 20, 30, 0.11);
@@ -77,7 +79,8 @@ body.carapp-page-graphite .gates-tray,
 }
 
 body.carapp-page-graphite.carapp-page-night .gates-tray,
-.gates-notice.graphite.night {
+.gates-notice.graphite.night,
+.gates-card.graphite.night {
   --gt-surface: rgba(38, 38, 40, 0.9);
   --gt-raised: rgba(255, 255, 255, 0.07);
   --gt-pressed: rgba(255, 255, 255, 0.13);
@@ -279,10 +282,134 @@ body.carapp-page-graphite.carapp-page-night .gates-tray,
   animation: gates-turn 0.8s linear infinite;
 }
 
+/* ---------- the card: a finished open, large in the middle of the map, so a glance tells ---------- */
+.gates-card {
+  position: fixed;
+  z-index: 1001;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100% - 48px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 28px 24px;
+  border-radius: calc(var(--gt-radius) + 8px);
+  background: var(--gt-surface);
+  color: var(--gt-ink);
+  box-shadow: var(--gt-lift);
+  -webkit-backdrop-filter: var(--gt-blur);
+  backdrop-filter: var(--gt-blur);
+  text-align: center;
+  cursor: pointer;
+  animation: gates-card-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.gates-card[hidden] {
+  display: none;
+}
+
+/* the gate in a coloured disc, the result's mark on its corner */
+.gates-card-badge {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--gt-green);
+  color: #fff;
+}
+
+.gates-card.is-err .gates-card-badge {
+  background: var(--gt-red);
+}
+
+.gates-card-badge > .material-symbols-rounded {
+  font-size: 56px;
+}
+
+.gates-card-mark {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--gt-surface);
+  color: var(--gt-green);
+  box-shadow: 0 0 0 3px var(--gt-surface);
+}
+
+.gates-card.is-err .gates-card-mark {
+  color: var(--gt-red);
+}
+
+.gates-card-mark > .material-symbols-rounded {
+  font-size: 36px;
+}
+
+.gates-card-title {
+  margin-top: 6px;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.gates-card-detail {
+  font-size: 18px;
+  line-height: 1.35;
+  color: var(--gt-ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* how long it stays: a bar that runs out */
+.gates-card-time {
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--gt-line);
+  overflow: hidden;
+}
+
+.gates-card-time > span {
+  display: block;
+  height: 100%;
+  background: var(--gt-green);
+  transform-origin: left;
+  animation: gates-card-time var(--gt-card-ms, 6000ms) linear forwards;
+}
+
+.gates-card.is-err .gates-card-time > span {
+  background: var(--gt-red);
+}
+
+@keyframes gates-card-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+}
+
+@keyframes gates-card-time {
+  to {
+    transform: scaleX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   #home-gates-button.is-sending::after,
   .gates-spin {
     animation-duration: 2.4s;
+  }
+
+  .gates-card {
+    animation: none;
   }
 }
 

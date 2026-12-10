@@ -285,8 +285,10 @@ Changes from upstream:
 * `js/gates/gates-controller.js`, `js/gates/gates.css`, `js/settings/settings-gates.js` (new):
   PalGate gates (`docs/GATES.md`). The gate button `#home-gates-button` in `index.html`'s
   `#home-controls` (hidden until gates are linked and shown; one gate shown: it opens it, more: a
-  tray of them), the notices at the top (opens, failures with their reason, auto-opens from the
-  `/api/gatesEvents` long poll), and Settings > Gates (installed into SettingsController's
+  tray of them), "Opening…" in a notice at the top, then a card in the middle of the map for
+  every finished open (opened in green, or the failure's reason in red; auto-opens and other
+  pages' opens from the `/api/gatesEvents` long poll; on load, those of the last 3 minutes the
+  page missed, once), and Settings > Gates (installed into SettingsController's
   sections after Waze: link with a QR code, unlink, the gates shown and their order, per gate its
   name, output, Open now and auto-open). The tray and notices follow the Rounded and Graphite
   looks, day and night.

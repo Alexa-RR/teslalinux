@@ -292,7 +292,8 @@ class Gates:
                 evs = [e for e in self.events if e["seq"] > after]
                 left = deadline - time.monotonic()
                 if evs or left <= 0:
-                    return {"seq": self.seq, "events": evs}
+                    # now: the device's clock, so the page tells an event's age without its own
+                    return {"seq": self.seq, "events": evs, "now": time.time()}
                 self.cond.wait(left)
 
     # ---------------- linking

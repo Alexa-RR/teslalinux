@@ -18,9 +18,10 @@ browser geolocation, or the car's GPS over Bluetooth (carsync) while the page se
   gates. The account takes two linked devices; the device uses the slot PalGate gives it.
 * **Open:** the gate button among the map's own buttons (top right, in both the Phone and the Car
   interface). With one gate shown it opens that gate at once; with more it opens a list, one tap
-  per gate. What happens is shown on the button or the row and in a notice at the top: Opening,
-  then opened, or why it did not open (PalGate's reason, no internet, a link PalGate no longer
-  accepts). A second tap within 3 seconds is the same open.
+  per gate. What happens is shown on the button or the row, "Opening…" in a notice at the top,
+  then a large card in the middle of the map: the gate opened (green), or did not open (red, with
+  PalGate's reason, no internet, a link PalGate no longer accepts). It stays 6 seconds (a failure
+  10), a tap hides it. A second tap within 3 seconds is the same open.
 * **Choose:** Settings > Gates lists the account's gates: shown on the map or not, the order (the
   arrows), and per gate (the options button): its name on the map, which output it opens when the
   gate has two (a pedestrian door, say), Open now. Gates that PalGate opens only over Bluetooth
@@ -34,7 +35,9 @@ browser geolocation, or the car's GPS over Bluetooth (carsync) while the page se
   by a margin (half the radius, at least 20 m) and the cooldown (10 minutes by default) has passed:
   a car parked inside never opens it twice, and a device that starts inside the circle does not
   open it. A fix less accurate than 1.5 times the radius (at least 50 m) is not used. The page
-  shows a notice when it fires, and why when PalGate refused. The position comes from the car's
+  shows the same card when it fires ("opened automatically as you arrived"), and why when
+  PalGate refused; an open or a failure in the last 3 minutes while the page was closed shows
+  once when the page opens, with how long ago. The position comes from the car's
   browser while the car page is open with the position on, and from the car itself over Bluetooth
   (Settings > Tesla, `docs/TESLA-LINK.md`) while the page is closed or sends no position, whether
   or not Waze uses the car's GPS: auto-open works without the browser. With a gate on auto-open the

@@ -15,6 +15,21 @@ version's.
 
 ## [Unreleased]
 
+### You can see that the gate opened
+
+*The car page.*
+
+- When a gate opens, a large card in the middle of the map says so: the gate's name and "opened"
+  in green, how (automatically as you arrived, or from this screen), and a bar that runs out in 6
+  seconds. A gate that did not open shows in red with the reason, for 10 seconds. A tap hides it.
+- A gate that opened (or failed) while the car page was closed shows when the page opens, once,
+  with how long ago (up to 3 minutes back).
+
+### Platform
+
+- `GET /api/gatesEvents` answers with `now`, the device's clock, so the page tells an event's
+  age without trusting its own; the page remembers the last event it showed (`localStorage`).
+
 ## [0.9.1] - 2026-12-10
 
 Switches for setting the clock from the car and for the gates using the car's position.
