@@ -56,6 +56,7 @@ class Feed:
         except BlockingIOError:
             pass
         lines, _, self.buf = self.buf.rpartition(b"\n")
+        self.sources = [x.split()[6] for x in lines.decode().splitlines() if len(x.split()) > 6]
         return [float(x.split()[0]) for x in lines.decode().splitlines() if x]
 
     def close(self):
@@ -126,6 +127,13 @@ class BridgeTest(unittest.TestCase):
         spec.loader.exec_module(gps)
         self.send(browser(31.1), car(32.1, app=False), gps.BROWSER_PRIORITY_S + 0.3, car(32.2, app=False))
         self.assertEqual(self.gates_feed.lats(), [31.1, 32.2])
+        # the gates' lines name their source; the app's keep the six fields its reader takes
+        self.assertEqual(self.gates_feed.sources, ["browser", "car"])
+
+    def test_the_app_feed_keeps_six_fields(self):
+        self.send(browser(31.1))
+        self.app_feed.lats()
+        self.assertEqual(self.app_feed.sources, [])
 
 
 if __name__ == "__main__":

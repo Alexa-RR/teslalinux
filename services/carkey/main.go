@@ -15,7 +15,9 @@
 // time (a frozen or stale time does not), and while the network has not set the clock yet
 // (/run/systemd/timesync/synchronized), the clock is set from the car's when it is more than 2 s
 // behind, never back, and TESLALINUX_CARKEY_CLOCK_MARK is written: the app then starts without
-// waiting for the network time. Once per start of this service.
+// waiting for the network time. Once per start of this service, and only while carsync.json's
+// "carClock" (Settings > Tesla > Set the clock from the car) is not false. The gates' auto-open
+// counts for the location rate only while their "carPosition" is not false.
 //
 // The rest of the device reads it here, on loopback (services/carsync/carsync.py follows the car's
 // destination into the app and feeds the car's position; services/api/api.py forwards /api/carLink):
@@ -215,6 +217,19 @@ func carGps() bool {
 	return json.Unmarshal(b, &s) == nil && s.CarGps
 }
 
+// carClockOn: whether the clock may be set from the car's (carsync.json "carClock", Settings > Tesla;
+// on unless false)
+func carClockOn() bool {
+	b, err := os.ReadFile(syncSettings)
+	if err != nil {
+		return true
+	}
+	var s struct {
+		CarClock *bool `json:"carClock"`
+	}
+	return json.Unmarshal(b, &s) != nil || s.CarClock == nil || *s.CarClock
+}
+
 // gatesAuto: whether a gate opens by itself on arrival (the gates' settings.json, services/gates):
 // the gates take the car's position while the car page sends none, at the browser's rate
 func gatesAuto() bool {
@@ -223,7 +238,8 @@ func gatesAuto() bool {
 		return false
 	}
 	var s struct {
-		Gates map[string]struct {
+		CarPosition *bool `json:"carPosition"` // the gates' "use the car's position" (on unless false)
+		Gates       map[string]struct {
 			Auto struct {
 				Enabled bool     `json:"enabled"`
 				Lat     *float64 `json:"lat"`
@@ -231,7 +247,7 @@ func gatesAuto() bool {
 			} `json:"auto"`
 		} `json:"gates"`
 	}
-	if json.Unmarshal(b, &s) != nil {
+	if json.Unmarshal(b, &s) != nil || (s.CarPosition != nil && !*s.CarPosition) {
 		return false
 	}
 	for _, g := range s.Gates {
@@ -263,6 +279,10 @@ type carClock struct {
 // sample takes the car's time of one answer (sent and got: the request's start and end, ours)
 func (c *carClock) sample(ts *timestamppb.Timestamp, sent, got time.Time) {
 	if c.done || clockMark == "" || ts == nil || !ts.IsValid() {
+		return
+	}
+	if !carClockOn() {
+		c.prev = nil // turned off: nothing taken; turned on again, two new answers count
 		return
 	}
 	if _, err := os.Stat(timesyncMark); err == nil {

@@ -303,6 +303,21 @@
       shownN === 1 ? "The gate button among the map's buttons opens the one gate shown at once." : "The gate button among the map's buttons opens a list of the gates shown; one tap opens a gate. Show only one and it opens at once."));
 
     const anyAuto = st.gates.some((g) => g.auto && g.auto.enabled);
+    const carPos = st.carPosition !== false;
+    const pos = st.position;
+    const carRow = UI.row({
+      id: "gates.carPosition",
+      title: "Use the car's position when this page is closed",
+      detail: pos ? (pos.source === "car" ? "Now: the car's own position" : "Now: this page's position")
+        : carPos ? "The car's own position, over Bluetooth (Settings > Tesla)" : "Off: only while this page is open",
+      more: [
+        "A gate set to open when you arrive needs the car's position. While this page is open in the car, its position is used. When it is closed, the car's own GPS, read over Bluetooth with the car linked in Settings > Tesla, stands in.",
+        "Off: gates open by themselves only while this page is open.",
+      ],
+      control: UI.toggle(carPos, (on) => UI.save(carRow, () => gates.saveSettings({ carPosition: on }), on ? "On" : "Off"),
+        "Use the car's position when this page is closed"),
+    });
+    groups.push(UI.group("Opening on arrival", [carRow]));
     if (anyAuto && !st.position) groups.push(UI.warnbox("A gate opens by itself only while the car's position is known: from the car page (Car's position in Settings > Waze) while it is open, or from the car itself (Settings > Tesla) when it is closed.", "location_off"));
     return groups;
   }
@@ -328,6 +343,7 @@
         ["gates.refresh", "gates", "Gate list", "gates list barrier palgate refresh read", () => Boolean(G() && G().state && G().state.linked)],
         ["gates.unlink", "gates", "Unlink PalGate", "unlink remove palgate account forget", () => Boolean(G() && G().state && G().state.linked)],
         ["gates.auto", "gates", "Open gates automatically", "auto open gate arrive near approach gps automatic barrier"],
+        ["gates.carPosition", "gates", "Use the car's position when this page is closed", "car position gps bluetooth tesla closed page auto open gate", () => Boolean(G() && G().state && G().state.linked)],
       );
       if (G()) G().onChange(() => ctrl._renderSidebar && ctrl.sidebar && ctrl._renderSidebar());
     },

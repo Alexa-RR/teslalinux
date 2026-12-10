@@ -133,11 +133,13 @@ Saved logs (host/teslalinux-logs), new routes only:
 The car's own link (docs/TESLA-LINK.md), new routes only:
 * GET  /api/carLink       {"running": teslalinux-carkey answers, "car": its state (the VIN, "link":
                           off|searching|connected|notPaired|asleep|error, "message", the car's route
-                          ("drive") and GPS ("location")) or null, "settings": {"follow", "carGps"},
-                          "sync": {"sent": the destination last handed to the app, "lastAction",
-                          "gpsFeeding"}}
+                          ("drive") and GPS ("location")) or null, "settings": {"follow", "carGps",
+                          "carClock"}, "sync": {"sent": the destination last handed to the app,
+                          "lastAction", "gpsFeeding"}, "clock": {"fromCar": the car's time it was set
+                          to at this start (ISO) or null, "network": set from the network}}
 * POST /api/carLink       JSON {"vin": ...} | {"action": "pair"|"forget"} (to teslalinux-carkey) |
-                          {"follow"?: bool, "carGps"?: bool} (carsync.json): {ok, message, state}
+                          {"follow"?: bool, "carGps"?: bool, "carClock"?: bool} (carsync.json):
+                          {ok, message, state}
 
 PalGate gates (services/gates/gates.py, docs/GATES.md), new routes only:
 * GET/POST /api/gates*    forwarded unchanged to teslalinux-gates on 127.0.0.1:8082 (TESLALINUX_GATES_URL):
@@ -241,7 +243,12 @@ CARKEY_URL = os.environ.get("TESLALINUX_CARKEY_URL", "http://127.0.0.1:8086")
 CARSYNC_SETTINGS = os.environ.get("TESLALINUX_CARSYNC_SETTINGS", "/var/lib/teslalinux/state/carsync.json")
 CARSYNC_STATUS = os.environ.get("TESLALINUX_CARSYNC_STATUS",
                                 os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/tesla"), "teslalinux-carsync.json"))
-CARSYNC_DEFAULTS = {"follow": True, "carGps": False}
+# carClock: teslalinux-carkey sets the clock from the car's (it reads this file, as root)
+CARSYNC_DEFAULTS = {"follow": True, "carGps": False, "carClock": True}
+# where the device's clock came from at this start: the car (teslalinux-carkey's mark, with the car's
+# time) or the network (systemd-timesyncd's mark)
+CAR_CLOCK_MARK = os.environ.get("TESLALINUX_CAR_CLOCK_MARK", "/run/teslalinux-carkey/clock-from-car")
+TIMESYNC_MARK = os.environ.get("TESLALINUX_TIMESYNC_MARK", "/run/systemd/timesync/synchronized")
 
 ENV = tp.load_env()
 _lock = threading.Lock()
@@ -2406,10 +2413,16 @@ def car_link_state():
     the follow settings, and what teslalinux-carsync did last"""
     _, st = carkey_call("GET", "/state", timeout=3)
     sync = _read_json(CARSYNC_STATUS) or {}
+    try:
+        with open(CAR_CLOCK_MARK) as f:
+            from_car = f.read().strip()[:40] or None
+    except OSError:
+        from_car = None
     return {"running": isinstance(st, dict), "car": st if isinstance(st, dict) else None,
             "settings": carsync_settings(),
             "sync": {"sent": sync.get("sent"), "lastAction": sync.get("lastAction"),
-                     "gpsFeeding": bool(sync.get("gpsFeeding"))}}
+                     "gpsFeeding": bool(sync.get("gpsFeeding"))},
+            "clock": {"fromCar": from_car, "network": os.path.exists(TIMESYNC_MARK)}}
 
 
 def set_car_link(req):

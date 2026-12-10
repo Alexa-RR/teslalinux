@@ -12,7 +12,9 @@ and opens them through PalGate's cloud API (services/gates/palgate.py, docs/GATE
 State (TESLALINUX_GATES_DIR, /var/lib/teslalinux/gates, 0700, the service user's):
   account.json   the linked account: phone number, session token, token type (0600; never logged,
                  never sent to the page, never in the repository or a release)
-  settings.json  per gate: shown, order, label, output, auto-open (0600: gate positions are private)
+  settings.json  per gate: shown, order, label, output, auto-open; "carPosition" (0600: gate
+                 positions are private; teslalinux-carkey reads it, as root, for how often it reads
+                 the car's position)
   gates.json     the last gate list PalGate returned (0600)
 
 Routes (all JSON; api.py forwards /api/gates* here unchanged):
@@ -24,7 +26,8 @@ Routes (all JSON; api.py forwards /api/gates* here unchanged):
                                      removed there)
   POST /api/gatesRefresh             read the gate list again
   POST /api/gatesSettings {"gates":[{id, shown?, order?, label?, output?, auto?}]}  or
-                          {"order":[id, ...]}
+                          {"order":[id, ...]}  or  {"carPosition": bool}: the car's own GPS
+                          stands in while the car page sends no position (on by default)
   POST /api/gatesPosition {"id"}     the gate's auto-open spot: the car's position now
   POST /api/gatesOpen {"id", "output"?}  open it now: {ok, message, event}
   GET  /api/gatesEvents?after=N&wait=S   opens and auto-opens after event N (long poll, at most 25 s)
@@ -124,7 +127,9 @@ def distance_m(lat1, lon1, lat2, lon2):
 
 
 def parse_fix(line):
-    """gps.py's feed line: lat lon speed_mps bearing accuracy_m timestamp_ms (NaN = unknown)"""
+    """gps.py's gates feed line: lat lon speed_mps bearing accuracy_m timestamp_ms source (NaN =
+    unknown; source "browser" or "car", the car's own GPS over Bluetooth; a line without one is the
+    browser's)"""
     parts = line.split()
     if len(parts) < 6:
         return None
@@ -136,7 +141,9 @@ def parse_fix(line):
     if not (math.isfinite(lat) and math.isfinite(lon)):
         return None
     fin = lambda x: x if math.isfinite(x) else None
-    return {"lat": lat, "lon": lon, "speed": fin(speed), "bearing": fin(bearing), "accuracy": fin(acc)}
+    source = "car" if len(parts) > 6 and parts[6] == "car" else "browser"
+    return {"lat": lat, "lon": lon, "speed": fin(speed), "bearing": fin(bearing), "accuracy": fin(acc),
+            "source": source}
 
 
 class AutoTracker:
@@ -254,8 +261,10 @@ class Gates:
                 "listError": self.list_error,
                 "link": self.link_state(),
                 "position": {"lat": self.fix["lat"], "lon": self.fix["lon"], "accuracy": self.fix["accuracy"],
-                             "age": round(time.monotonic() - self.fix_at, 1)} if fresh else None,
+                             "age": round(time.monotonic() - self.fix_at, 1),
+                             "source": self.fix.get("source", "browser")} if fresh else None,
                 "autoOpenFeed": bool(GPS_FEED),
+                "carPosition": self.car_position(),
                 "seq": self.seq,
             }
 
@@ -392,6 +401,10 @@ class Gates:
             known = {g["id"]: g for g in self.gates}
             new = json.loads(json.dumps(self.settings))
             gs = new["gates"]
+            if "carPosition" in req:
+                if not isinstance(req["carPosition"], bool):
+                    raise ValueError("carPosition")
+                new["carPosition"] = req["carPosition"]
             if "order" in req:
                 order = req["order"]
                 if not isinstance(order, list) or not all(isinstance(x, str) and x in known for x in order):
@@ -499,9 +512,15 @@ class Gates:
         return ok, msg, self.event(kind, gv, ok, msg)
 
     # ---------------- the car's position
+    def car_position(self):
+        """whether the car's own GPS (over Bluetooth) stands in while the car page sends no position"""
+        return self.settings.get("carPosition", True) is not False
+
     def on_fix(self, fix):
         fire = []
         with self.lock:
+            if fix.get("source") == "car" and not self.car_position():
+                return
             self.fix, self.fix_at = fix, time.monotonic()
             now = self.fix_at
             if self.account is None:

@@ -38,7 +38,9 @@ browser geolocation, or the car's GPS over Bluetooth (carsync) while the page se
   browser while the car page is open with the position on, and from the car itself over Bluetooth
   (Settings > Tesla, `docs/TESLA-LINK.md`) while the page is closed or sends no position, whether
   or not Waze uses the car's GPS: auto-open works without the browser. With a gate on auto-open the
-  car's position is read every second, as fast as the browser's.
+  car's position is read every second, as fast as the browser's. **Use the car's position when
+  this page is closed** (Settings > Gates > Opening on arrival, on by default) turns the car's
+  position off for the gates; the row shows whose position is used now.
 * **Unlink:** Settings > Gates > Unlink (tap twice). The device asks PalGate to drop the link and
   forgets the account and the gate list; the gates' settings stay for a next link of the same
   account. The

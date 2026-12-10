@@ -12,10 +12,11 @@ the same format with "source": "car", whenever the car is linked; "app": "false"
 not use the car's position (Settings > Tesla > Use the car's GPS off). Those the app uses win over
 the browser's: while they come, the browser's fixes are dropped from the app's feed.
 
-Gates feed (TESLALINUX_GPS_GATES_PORT, 9992, same lines; services/gates auto-opens with it): the
-browser's fixes while the car page sends them, the car's (every one, whatever the app uses) while
-it has sent none for BROWSER_PRIORITY_S: the gates open from the car's own position when the car
-page is closed.
+Gates feed (TESLALINUX_GPS_GATES_PORT, 9992; services/gates auto-opens with it): the same lines with
+a seventh field, the fix's source ("browser" or "car"): the browser's fixes while the car page sends
+them, the car's (every one, whatever the app uses) while it has sent none for BROWSER_PRIORITY_S, so
+the gates open from the car's own position when the car page is closed (the gates' own setting
+decides whether they take the car's).
 
 Feed (TESLALINUX_GPS_FEED_PORT, 9997): one line per fix,
   lat lon speed_mps bearing_deg accuracy_m timestamp_ms\n
@@ -131,8 +132,9 @@ async def ws_handler(ws, *_):
                 latest["line"], latest["at"] = line, now
                 broadcast(line)
             if to_gates:
-                gates_latest["line"], gates_latest["at"] = line, now
-                broadcast(line, gates_clients)
+                tagged = line[:-1] + (" car\n" if msg.get("source") == "car" else " browser\n")
+                gates_latest["line"], gates_latest["at"] = tagged, now
+                broadcast(tagged, gates_clients)
     except websockets.ConnectionClosed:
         pass  # the car left the Wi-Fi without a close frame: normal, not an error
 

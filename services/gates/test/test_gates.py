@@ -53,8 +53,8 @@ import gates  # noqa: E402
 gates.LINK_POLL_S = 0.1
 
 
-def feed(lat, lon, speed="NaN", acc="5.0"):
-    line = ("%.7f %.7f %s NaN %s %d\n" % (lat, lon, speed, acc, int(time.time() * 1000))).encode()
+def feed(lat, lon, speed="NaN", acc="5.0", source="browser"):
+    line = ("%.7f %.7f %s NaN %s %d %s\n" % (lat, lon, speed, acc, int(time.time() * 1000), source)).encode()
     for c in list(FEED_CLIENTS):
         c.sendall(line)
 
@@ -305,6 +305,21 @@ class ServiceTest(unittest.TestCase):
             feed(*GATE, speed="0.0")
         time.sleep(0.3)
         self.assertEqual(MOCK.opens[n:], [("4G600002", 1)])
+
+        # the car's own position (the car page closed): taken while "carPosition" is on (the default)
+        self.assertTrue(self.req("gates")[1]["carPosition"])
+        feed(31.5, 34.5, source="car")
+        self.wait_for(lambda: self.req("gates")[1]["position"]["lat"] == 31.5)
+        self.assertEqual(self.req("gates")[1]["position"]["source"], "car")
+        self.assertEqual(self.req("gatesSettings", {"carPosition": "no"})[0], 400)
+        code, st = self.req("gatesSettings", {"carPosition": False})
+        self.assertEqual((code, st["carPosition"]), (200, False))
+        feed(31.6, 34.5, source="car")
+        time.sleep(0.3)
+        self.assertEqual(self.req("gates")[1]["position"]["lat"], 31.5)  # the car's fix was left out
+        feed(31.7, 34.5)
+        self.wait_for(lambda: self.req("gates")[1]["position"]["lat"] == 31.7)  # the browser's counts
+        self.assertEqual(self.req("gatesSettings", {"carPosition": True})[1]["carPosition"], True)
 
         # a revoked link: the reason, in words
         MOCK.revoked = True

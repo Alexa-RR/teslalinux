@@ -122,6 +122,8 @@ os.environ.update({
     "TESLALINUX_CARKEY_URL": "http://127.0.0.1:%d" % CARKEY.server_address[1],
     "TESLALINUX_CARSYNC_SETTINGS": os.path.join(TMP, "state", "carsync.json"),
     "TESLALINUX_CARSYNC_STATUS": os.path.join(TMP, "carsync-status.json"),
+    "TESLALINUX_CAR_CLOCK_MARK": os.path.join(TMP, "clock-from-car"),
+    "TESLALINUX_TIMESYNC_MARK": os.path.join(TMP, "synchronized"),
     "TESLALINUX_AUDIO_TEST_PLAYER": os.path.join(TMP, "pw-play"),
     "TESLALINUX_SET_GPU_SPEED": os.path.join(REPO, "host", "teslalinux-set-gpu-speed"),
     "TESLALINUX_GPU_ENV": os.path.join(TMP, "gpu.env"),
@@ -641,10 +643,14 @@ class CarLink(unittest.TestCase):
         st = json.loads(call("carLink")[2])
         self.assertTrue(st["running"])
         self.assertEqual(st["car"]["link"], "connected")
-        self.assertEqual(st["settings"], {"follow": True, "carGps": False})
+        self.assertEqual(st["settings"], {"follow": True, "carGps": False, "carClock": True})
+        self.assertEqual(st["clock"], {"fromCar": None, "network": False})
         self.assertEqual(st["sync"]["sent"]["name"], "Herzl St 10")
         code, res = self.post({"carGps": True})
-        self.assertEqual((code, res["ok"], res["state"]["settings"]), (200, True, {"follow": True, "carGps": True}))
+        self.assertEqual((code, res["ok"], res["state"]["settings"]), (200, True, {"follow": True, "carGps": True, "carClock": True}))
+        code, res = self.post({"carClock": False})
+        self.assertEqual((code, res["state"]["settings"]["carClock"]), (200, False))
+        self.post({"carClock": True})
         self.assertEqual(oct(os.stat(os.path.join(TMP, "state", "carsync.json")).st_mode & 0o777), "0o644")
         code, res = self.post({"vin": "5YJ3E1EA0KF000001"})
         self.assertEqual((code, res["ok"]), (200, True))

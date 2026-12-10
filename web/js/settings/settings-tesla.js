@@ -1,7 +1,8 @@
 // teslalinux: Settings > Tesla (docs/TESLA-LINK.md; GET/POST /api/carLink, services/carkey and
 // services/carsync). The car's VIN, pairing this device as a read-only key (the car's own add-key
 // prompt, confirmed with the key card), the link's state, the route on the car's own screen, and the
-// two things the link does: Waze follows the car's destination, and the car's GPS as Waze's position.
+// things the link does: Waze follows the car's destination, the car's GPS as Waze's position, and the
+// device's clock from the car's at a start.
 // SettingsController installs it (install(controller)): one section after Waze, and its search entries.
 (function (global) {
   "use strict";
@@ -33,7 +34,7 @@
     const c = st.car || {};
     const d = c.drive || {};
     return JSON.stringify([st.running, c.vin, c.link, c.keyReady, d.destination, d.destLat != null, st.settings,
-      st.sync && st.sync.lastAction && st.sync.lastAction.at, st.sync && st.sync.gpsFeeding]);
+      st.sync && st.sync.lastAction && st.sync.lastAction.at, st.sync && st.sync.gpsFeeding, st.clock]);
   }
 
   async function render(token) {
@@ -160,6 +161,23 @@
       }), "Use the car's GPS"),
     });
     syncRows.push(gpsRow);
+    const clock = st.clock || {};
+    const carClockOn = st.settings.carClock !== false;
+    const clockRow = UI.row({
+      id: "tesla.clock",
+      title: "Set the clock from the car",
+      detail: clock.fromCar ? "Set from the car at this start" : clock.network ? "Set from the internet at this start"
+        : carClockOn ? "Waiting for the car or the internet" : "Off: the clock is set from the internet",
+      more: [
+        "This device has no battery clock: it starts with the time it was switched off at, and Waze waits for the right time before it starts. The car's own clock, read over Bluetooth, gives it about 2 seconds after the link is up, also in a garage without signal.",
+        "Off: the time comes from the internet only, and Waze starts after 30 seconds at most without it.",
+      ],
+      control: UI.toggle(carClockOn, (on) => UI.save(clockRow, async () => {
+        const res = await api.setCarLink({ carClock: on });
+        if (!res.ok) throw UI.userError(res.message || "Not saved");
+      }, on ? "On" : "Off"), "Set the clock from the car"),
+    });
+    syncRows.push(clockRow);
     groups.push(UI.group("With the car", syncRows, car.link === "connected" ? null : "These work while the link is connected."));
 
     // the link's state and the car's route change by themselves: looked at again every 3 s
@@ -201,6 +219,7 @@
         ["tesla.pair", "tesla", "Pair with the car", "pair key card tesla bluetooth phone key link"],
         ["tesla.follow", "tesla", "Waze follows the car's route", "follow car route destination navigation tesla sync map"],
         ["tesla.gps", "tesla", "Use the car's GPS", "gps position location car tesla accuracy"],
+        ["tesla.clock", "tesla", "Set the clock from the car", "clock time date car tesla start rtc"],
         ["tesla.forget", "tesla", "Forget the car", "forget remove unpair tesla key"],
       );
     },

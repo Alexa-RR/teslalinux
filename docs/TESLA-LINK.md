@@ -22,7 +22,9 @@ as its position instead of the car browser's.
   time, and while the internet has not set the clock yet, the device sets its clock from the car's
   (only forward, once per start) and Waze starts. That is about 2 seconds after the link is up,
   sooner than the internet time when the car answers quickly, and the only time there is in a
-  garage without signal.
+  garage without signal. **Set the clock from the car** (Settings > Tesla, on by default) turns it
+  off; the row says where the clock came from at this start. Checked on the car (Dec 2026): the
+  car's time of an answer was within 0.4 s of the internet time, and ran on while parked.
 - **Nothing goes over the internet.** The link is Bluetooth LE between the car and the device;
   Tesla's servers and the driver's Tesla account are not involved.
 
@@ -34,6 +36,7 @@ as its position instead of the car browser's.
    card on the reader behind the cupholders and confirm on the car's screen (the prompt waits about
    30 seconds). The link shows **Connected over Bluetooth** a few seconds later.
 3. **Waze follows the car's route** is on by default. **Use the car's GPS** is off by default.
+   **Set the clock from the car** is on by default.
 
 4. On the car, Controls > Locks lists the new key without a name ("Unknown key"): an add-key
    request carries the key, its role and a form factor, nothing more. Tap the pencil next to it and

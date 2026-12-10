@@ -15,6 +15,23 @@ version's.
 
 ## [Unreleased]
 
+### Switches for the car's clock and the gates' position
+
+*Settings > Tesla, Settings > Gates.*
+
+- **Set the clock from the car** (Settings > Tesla, on): turn off to take the time from the
+  internet only. The row shows where the clock came from at this start.
+- **Use the car's position when this page is closed** (Settings > Gates > Opening on arrival,
+  on): turn off to open gates by themselves only while the car page is open. The row shows whose
+  position the gates use now.
+
+### Platform
+
+- `carsync.json` has `carClock` (`/api/carLink`, with `clock: {fromCar, network}` in its state);
+  `teslalinux-carkey` honours it. The gates' `settings.json` has `carPosition`
+  (`POST /api/gatesSettings {"carPosition"}`); `gps.py`'s gates feed lines name their source as a
+  seventh field, and carkey reads every second for the gates only while it is on.
+
 ## [0.9.0] - 2026-12-10
 
 Waze no longer freezes on the first start of the day, the time can come from the car itself, and
