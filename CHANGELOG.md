@@ -15,14 +15,18 @@ version's.
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-10
+
+The map fills the car's browser window, without black bars.
+
 ### No black bars around the map
 
 *The car page.*
 
-- The map now fills the car's browser window. Its picture is a little wider than the window (the
-  device sizes it in steps its video encoder needs), and the page fitted it whole, which left thin
-  black bars at the top and bottom. Now the few pixels beyond the window's sides are cut instead
-  (under 1% of the picture). A window of a quite different shape still shows the whole picture.
+- The map now fills the car's browser window. Its picture was 1088x832, a little wider than the
+  Model 3's and Y's window, which left a thin black band at the top and bottom. It is now
+  1072x832, the window's own shape, so there is no band and nothing of Waze is cut off.
+  (Waze restarts once after the update, when the car page first applies the new size.)
 
 ## [0.9.3] - 2026-12-10
 
@@ -1512,7 +1516,8 @@ Wi-Fi and LTE, Audio, GPS, Language and region, Keyboard and App updates.
   and versionCode, keeps the previous version), `tools/appupdate/` (`tlplay`, `teslalinux-appupdate`).
 - The Alpine image (`tools/image/`, `docs/ALPINE-IMAGE.md`), a second, experimental target.
 
-[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.0...v0.9.1
