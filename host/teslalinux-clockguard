@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""teslalinux-clockguard: restart the app when the system clock moved under it.
+
+Waze's own timers (its native loop) are set on the wall clock. When the clock jumps forward after the
+app started, they run every tick they missed, hundreds a minute, and the app stays frozen until they
+caught up: after a night parked, longer than a drive (car CM4 without a battery clock, Dec 2026: the
+network time moved the clock 15 h forward 25 s after the app started). A jump back stops them for as
+long. teslalinux-atl waits for the network time before it starts the app (TESLALINUX_CLOCK_WAIT);
+this covers a start without an uplink, whose clock moves later, mid-drive: a restart of the app costs
+seconds, a frozen map the rest of the drive.
+
+The launcher writes the clock the app started with (TESLALINUX_APP_CLOCK: the wall clock and
+/proc/uptime, a moment apart). The kernel wakes this service on every change of the wall clock (a
+timerfd with TFD_TIMER_CANCEL_ON_SET); when the clock is more than TESLALINUX_CLOCK_JUMP seconds
+(default 120) away from the app's, and the app's service runs, the app is restarted
+(teslalinux-restart-app). The ordinary corrections of a running clock (slewing) are no change of
+the clock and never wake it.
+
+  teslalinux-clockguard          run (teslalinux-clockguard.service, as root)
+  teslalinux-clockguard check    compare once and print the difference, restart nothing
+"""
+import ctypes
+import errno
+import os
+import subprocess
+import sys
+import time
+
+APP_CLOCK = os.environ.get("TESLALINUX_APP_CLOCK", "/run/tesla/teslalinux-app-clock")
+LIMIT = float(os.environ.get("TESLALINUX_CLOCK_JUMP", "120"))
+RESTART = os.environ.get("TESLALINUX_RESTART_APP", "/usr/local/bin/teslalinux-restart-app")
+
+CLOCK_REALTIME = 0
+TFD_CLOEXEC = 0o2000000
+TFD_TIMER_ABSTIME = 1
+TFD_TIMER_CANCEL_ON_SET = 2
+
+
+class Timespec(ctypes.Structure):
+    _fields_ = [("tv_sec", ctypes.c_long), ("tv_nsec", ctypes.c_long)]
+
+
+class Itimerspec(ctypes.Structure):
+    _fields_ = [("it_interval", Timespec), ("it_value", Timespec)]
+
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def log(msg):
+    print(f"teslalinux-clockguard: {msg}", flush=True)
+
+
+def offset_now():
+    """The wall clock minus the time since boot, as the launcher records it."""
+    with open("/proc/uptime") as f:
+        up = float(f.read().split()[0])
+    return time.time() - up
+
+
+def offset_app():
+    """The same for the clock the running app started with, or None (no app started this boot)."""
+    try:
+        with open(APP_CLOCK) as f:
+            wall, up = (float(x) for x in f.read().split()[:2])
+    except (OSError, ValueError):
+        return None
+    return wall - up
+
+
+def arm(fd):
+    """An absolute wall-clock timer far ahead, cancelled by the kernel when the clock is set."""
+    spec = Itimerspec()
+    spec.it_value.tv_sec = int(time.time()) + 50 * 365 * 86400
+    if libc.timerfd_settime(fd, TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET, ctypes.byref(spec), None) < 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+
+
+def app_state():
+    try:
+        return subprocess.run([RESTART, "status"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def check(act=True):
+    start = offset_app()
+    if start is None:
+        return None
+    moved = offset_now() - start
+    if not act or abs(moved) < LIMIT:
+        return moved
+    state = app_state()
+    if state != "active":
+        log(f"the clock moved {moved:+.0f} s since the app started; the app is {state or 'unknown'}, nothing to restart")
+        return moved
+    log(f"the clock moved {moved:+.0f} s since the app started: restarting the app "
+        "(its timers would run every tick they missed)")
+    # the launcher writes the new start's clock; without the old one no second restart follows
+    try:
+        os.unlink(APP_CLOCK)
+    except OSError:
+        pass
+    r = subprocess.run([RESTART], capture_output=True, text=True)
+    if r.returncode:
+        log(f"restart failed ({r.returncode}): {(r.stderr or r.stdout).strip()}")
+    return moved
+
+
+def main():
+    if sys.argv[1:] == ["check"]:
+        moved = check(act=False)
+        print("no app start recorded" if moved is None else f"{moved:+.3f} s since the app started (limit {LIMIT:.0f} s)")
+        return 0
+    if sys.argv[1:]:
+        print("usage: teslalinux-clockguard [check]", file=sys.stderr)
+        return 2
+    fd = libc.timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC)
+    if fd < 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+    arm(fd)
+    # a change before this service started
+    check()
+    while True:
+        try:
+            os.read(fd, 8)
+        except OSError as e:
+            if e.errno == errno.EINTR:
+                continue
+            if e.errno != errno.ECANCELED:
+                raise
+            # the clock was set: arm again first, so a change while checking is not missed
+            arm(fd)
+            check()
+            continue
+        # the far timer expired (the clock passed it): arm again
+        arm(fd)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

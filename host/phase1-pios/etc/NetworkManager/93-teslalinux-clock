@@ -1,0 +1,17 @@
+#!/bin/sh
+# teslalinux: NetworkManager dispatcher hook (/etc/NetworkManager/dispatcher.d/93-teslalinux-clock).
+# An uplink came up while the clock was not yet set from the network: ask for the network time now.
+# systemd-timesyncd tries at its start, finds no uplink yet (the LTE stick and the Wi-Fi come up 15-20 s
+# into the boot) and tries again only 30 s later; NetworkManager does not tell it about new links.
+# The app waits for that time before it starts (teslalinux-atl), so this is time to the car's map.
+IFACE=$1 ACTION=$2
+AP_IFACE=wlan0
+[ -r /etc/teslalinux/env ] && . /etc/teslalinux/env
+[ "$IFACE" = "$AP_IFACE" ] && exit 0
+[ -e /run/systemd/timesync/synchronized ] && exit 0
+case "$ACTION" in
+	up|dhcp4-change|connectivity-change)
+		systemctl is-active --quiet systemd-timesyncd.service && systemctl restart systemd-timesyncd.service >/dev/null 2>&1
+		;;
+esac
+exit 0

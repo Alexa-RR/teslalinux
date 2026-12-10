@@ -15,6 +15,29 @@ version's.
 
 ## [Unreleased]
 
+### Waze no longer freezes on the first start of the day
+
+*Starting up.*
+
+- Waze stayed frozen after the first start of a drive until the device was restarted. A device
+  without a battery clock starts with the time it was switched off at; the time from the internet
+  then moved the clock forward by however long the car was parked, and Waze replayed every timer
+  tick it had "missed" (a night parked: hours of them).
+- Waze now starts once the clock is set from the internet, which takes about 14 seconds from power
+  on with the LTE stick (it was 37: the time is now asked for as soon as the stick or Wi-Fi is up).
+  Without a signal it starts after 30 seconds at most, and is restarted by itself when the clock
+  is set later, instead of freezing.
+- With a working battery clock (RTC) nothing waits: Waze starts as before.
+
+### Platform
+
+- `teslalinux-atl` waits for systemd-timesyncd's first synchronisation (`TESLALINUX_CLOCK_WAIT`,
+  default 30 s; skipped when `/sys/class/rtc/rtc0` is past the saved clock) and records the clock
+  the app started with; `teslalinux-clockguard.service` (timerfd with `TFD_TIMER_CANCEL_ON_SET`)
+  restarts the app when the clock moves more than `TESLALINUX_CLOCK_JUMP` (120 s) from it; the
+  NetworkManager hook `93-teslalinux-clock` restarts systemd-timesyncd when an uplink comes up
+  before the first synchronisation (it retried only every 30 s).
+
 ## [0.8.1] - 2026-11-30
 
 Waze's voice prompts play to the end and keep coming for the whole drive, and updates use the

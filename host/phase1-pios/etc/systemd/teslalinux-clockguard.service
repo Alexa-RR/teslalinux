@@ -1,0 +1,20 @@
+[Unit]
+Description=teslalinux: restart the app when the system clock moved under it (teslalinux-clockguard)
+# no ordering against systemd-timesyncd (it starts in sysinit.target, before this unit's default
+# dependencies: Before= it is a cycle, and systemd drops timesyncd's start to break it): a change of
+# the clock before this starts is found by its first comparison
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/local/bin/teslalinux-clockguard
+Restart=always
+RestartSec=2
+# removes the app's start clock (/run/tesla) before it restarts the app
+ProtectSystem=strict
+ReadWritePaths=/run/tesla
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

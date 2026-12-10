@@ -78,7 +78,8 @@ OWNED_DIRS=(/usr/share/teslalinux /usr/local/lib/teslalinux /usr/local/share/tes
 UNITS=(teslalinux-netconfig.service teslalinux-dbus.service teslalinux-uplink.service tacomp.service
   teslalinux-api.service teslalinux-gps.service teslalinux-audio.service teslalinux-pipewire.service
   teslalinux-wireplumber.service teslalinux-pipewire-pulse.service teslalinux-atl.service teslalinux-boottime.service
-  teslalinux-gates.service teslalinux-grok.service teslalinux-carkey.service teslalinux-carsync.service)
+  teslalinux-gates.service teslalinux-grok.service teslalinux-carkey.service teslalinux-carsync.service
+  teslalinux-clockguard.service)
 # installed, never enabled here: teslalinux-set-grok enables it while Grok remote control is on
 OPTIONAL_UNITS=(teslalinux-cloudflared.service)
 APP_UNITS=(teslalinux-atl.service teslalinux-audio.service teslalinux-gps.service teslalinux-api.service
@@ -687,7 +688,7 @@ step_files() {
   cp -r "$P/host/phase1-pios/etc/." /usr/share/teslalinux/templates/
   install -m 0644 "$P/host/phase1-pios/env" /usr/share/teslalinux/env.template
   for f in teslalinux-render teslalinux-restart-app teslalinux-set-locale teslalinux-set-keyboard teslalinux-set-app-interface teslalinux-network \
-           teslalinux-system-update teslalinux-uplink teslalinux-usb-quirks teslalinux-dexopt teslalinux-set-gpu-speed teslalinux-boottime teslalinux-logs; do
+           teslalinux-system-update teslalinux-uplink teslalinux-usb-quirks teslalinux-dexopt teslalinux-set-gpu-speed teslalinux-boottime teslalinux-logs teslalinux-clockguard; do
     put_file "$P/host/$f" "/usr/local/bin/$f" 0755
   done
   put_file "$P/host/phase1-pios/teslalinux-apply-display" /usr/local/bin/teslalinux-apply-display 0755
@@ -736,6 +737,8 @@ step_files() {
     put_file "$P/host/phase1-pios/etc/systemd/$f" "/etc/systemd/system/$f" 0644
   done
   put_file "$P/host/phase1-pios/etc/NetworkManager/90-teslalinux-tls" /etc/NetworkManager/dispatcher.d/90-teslalinux-tls 0755
+  # the network time as soon as an uplink is up (the app waits for it: host/phase1-pios/teslalinux-atl)
+  put_file "$P/host/phase1-pios/etc/NetworkManager/93-teslalinux-clock" /etc/NetworkManager/dispatcher.d/93-teslalinux-clock 0755
   # the release updater (docs/SYSTEM-UPDATES.md): the device updates itself to a new release from
   # Settings > Updates; root's state and settings, the API may only ask it to act (sudoers below)
   install -d -m 0755 "$LIB/releaseupdate" /usr/local/share/doc/teslalinux "$STATE_DIR/release-update"
