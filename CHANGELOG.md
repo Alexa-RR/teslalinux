@@ -15,6 +15,11 @@ version's.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-10
+
+The car link connects at home, problems can reach the developer by themselves (opt-in), and the
+device can be restarted from the Settings front page.
+
 ### The car link connects at home
 
 *Settings > Tesla.*
@@ -1498,7 +1503,8 @@ Wi-Fi and LTE, Audio, GPS, Language and region, Keyboard and App updates.
   and versionCode, keeps the previous version), `tools/appupdate/` (`tlplay`, `teslalinux-appupdate`).
 - The Alpine image (`tools/image/`, `docs/ALPINE-IMAGE.md`), a second, experimental target.
 
-[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Alexa-RR/teslalinux/compare/v0.8.1...v0.9.0
