@@ -283,7 +283,8 @@ Changes from upstream:
   EBA6 EBA7 EBAA EBAB EBAC EFF5 F06E F0C6 with fontTools
   (`fonttools varLib.instancer` then `pyftsubset --flavor=woff2`).
 * `js/logs/logs-button.js`, `js/logs/logs.css` (new): Send logs, `#home-logs-button` in
-  `#home-controls` (hidden unless `GET /api/logsSend` says the release can send them). A panel says
+  `#home-controls` (hidden unless `GET /api/logsSend` says the release can send them and Share
+  diagnostics is on: Settings > Device > Diagnostics, with Waze debug logging; docs/DIAGNOSTICS.md). A panel says
   what the logs hold; Send (`POST /api/logsSend`) saves a snapshot and sends it to the developer's
   Sentry project, then the panel shows the code to tell the developer. Same looks as the gate card.
 * `js/gates/gates-controller.js`, `js/gates/gates.css`, `js/settings/settings-gates.js` (new):

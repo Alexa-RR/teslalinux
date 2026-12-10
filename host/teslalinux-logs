@@ -2,15 +2,21 @@
 # teslalinux-logs: the device's logs saved, to look at later (Settings > Device > Logs).
 #
 # The system journal lives in RAM (journald Storage=volatile, 16 MB: no disk sync at boot, less SD
-# wear), so a restart, or the car cutting the Pi's power, loses it. This saves a snapshot to disk:
+# wear), so a restart, or the car cutting the Pi's power, loses it, unless Share diagnostics keeps it
+# on disk (host/teslalinux-set-diagnostics). This saves a snapshot to disk:
 #   teslalinux-logs save [REASON]   writes LOG_DIR/teslalinux-logs-<time>.tar.gz and prints its name
 #   teslalinux-logs delete NAME     removes one
 #   teslalinux-logs list            the saved ones as JSON (no root needed: the API reads the directory)
 # A snapshot holds: the whole journal of this boot (every service, the app, the kernel), the
 # teslalinux log files (their last 4 MB each), the app's own log files (Waze's spdlog, the last 8 MB
 # each), the app's, audio's, car link's and updates' state, the
-# installed release, temperature and throttling, failed units, the network. The car's VIN shows only
-# its last 6 characters. Nothing of /etc/teslalinux (the hotspot password, LTE login, tokens) is in it.
+# installed release, temperature and throttling, failed units, the network; and (collect_more) the 3
+# boots before this one while the journal is kept, processes, memory and pressure, the firmware's
+# clocks, voltages and flags, the clock's source, the app's restarts, disks and USB, Bluetooth and the
+# car's device, Wi-Fi signal and band, LTE state, the hotspot's clients, the audio graph, the device's
+# non-secret settings, the boot configuration, the gates' state and the web server's errors. The car's
+# VIN shows only its last 6 characters. Nothing secret of /etc/teslalinux (the hotspot password, LTE
+# login, tokens) is in it, nor the modem's numbers.
 # The newest KEEP stay (and at most MAX_MB together). Files are 0640 root:tesla in a 0750 root:tesla
 # directory, so the API (user tesla) lists and serves them; saving and deleting run as root through
 # one sudoers rule (tools/pios/install.sh).
@@ -77,6 +83,7 @@ collect() {
   for f in /var/log/teslalinux/*.log; do
     [[ -f "$f" ]] && tail -c 4M "$f" > "$d/log/$(basename "$f")"
   done
+  collect_more "$d"
   # the app's own log: Waze keeps one in its data directory (spdlog.logdata, rotated to
   # spdlog.N.logdata) with what the journal never sees, e.g. its voice guidance deciding not to
   # speak. Its last 8 MB each, as log/<app>/<file>
@@ -87,6 +94,71 @@ collect() {
     mkdir -p "$d/log/$app"
     tail -c 8M "$f" > "$d/log/$app/$(basename "$f")"
   done
+}
+
+# everything else that tells what went wrong, into DIR: every command bounded in time, none of the
+# secrets (no Wi-Fi passwords, LTE login, tokens; the modem's numbers and IMEI are left out)
+collect_more() {
+  local d=$1 n f addr
+  t() { timeout 10 "$@" 2>&1; }
+  # the boots before this one, while the journal is kept on disk (Share diagnostics): the last 3
+  if [[ -d /var/log/journal ]]; then
+    t journalctl --list-boots --no-pager > "$d/boots.txt"
+    for n in 1 2 3; do
+      journalctl -b -"$n" --no-pager -o short-precise 2>/dev/null | tail -c 20M > "$d/journal-boot-minus-$n.txt"
+      [[ -s "$d/journal-boot-minus-$n.txt" ]] || rm -f "$d/journal-boot-minus-$n.txt"
+    done
+  fi
+  {
+    echo "== uptime, load, pressure"; uptime; for f in /proc/pressure/*; do echo "$f: $(tr '\n' ' ' < "$f")"; done
+    echo; echo "== memory"; free -m; echo; head -20 /proc/meminfo
+    echo; echo "== processes by CPU"; t ps -eo pid,ppid,user,ni,%cpu,%mem,rss,etime,stat,comm --sort=-%cpu | head -40
+    echo; echo "== processes by memory"; t ps -eo pid,user,%mem,rss,comm --sort=-rss | head -20
+    if command -v vcgencmd >/dev/null; then
+      echo; echo "== firmware"
+      for f in get_throttled measure_temp "measure_clock arm" "measure_clock v3d" "measure_clock core" "measure_volts core" "get_mem arm" "get_mem gpu"; do
+        # shellcheck disable=SC2086
+        echo "$f: $(t vcgencmd $f)"
+      done
+      t vcgencmd get_config int | grep -E 'freq|volt|temp|gpu_mem|arm_boost' | head -30
+    fi
+    echo; echo "== clock"; t timedatectl; ls -l /run/systemd/timesync/synchronized /run/teslalinux-carkey/clock-from-car 2>&1
+    cat /run/teslalinux-carkey/clock-from-car /run/tesla/teslalinux-app-clock 2>/dev/null
+    echo; echo "== the app's restarts"; t systemctl show teslalinux-atl.service -p NRestarts -p ActiveEnterTimestamp -p ExecMainStartTimestamp -p ExecMainStatus
+    echo; echo "== disks"; t lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT; t df -h
+    echo; echo "== USB"; t lsusb; t lsusb -t
+  } > "$d/system.txt" 2>&1
+  {
+    echo "== adapter"; t bluetoothctl show
+    echo; echo "== known devices"; t bluetoothctl devices
+    addr=$(cat /var/lib/teslalinux/carkey/address 2>/dev/null)
+    if [[ -n "$addr" ]]; then echo; echo "== the car ($addr)"; t bluetoothctl info "$addr"; fi
+    echo; echo "== rfkill"; t rfkill list
+    command -v hciconfig >/dev/null && { echo; t hciconfig -a; }
+  } > "$d/bluetooth.txt" 2>&1
+  {
+    echo "== devices"; t nmcli -f GENERAL.DEVICE,GENERAL.TYPE,GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show
+    echo; echo "== active connections"; t nmcli -f NAME,TYPE,DEVICE,STATE connection show --active
+    echo; echo "== Wi-Fi in use (signal, band)"; t nmcli -f IN-USE,SSID,CHAN,FREQ,RATE,SIGNAL,SECURITY device wifi list --rescan no | grep -E '^\*|IN-USE'
+    echo; echo "== LTE"; [[ -x /usr/local/bin/teslalinux-network ]] && t /usr/local/bin/teslalinux-network lte-state
+    echo; echo "== the hotspot's clients"; t iw dev wlan0 station dump 2>/dev/null | grep -E 'Station|signal:|connected time' ; cat /var/lib/misc/dnsmasq.leases 2>/dev/null | awk '{print $1, $2, $3, $4}'
+    echo; echo "== routes and sockets"; ip route; echo; t ss -tlnp
+  } >> "$d/network.txt" 2>&1
+  # audio: the PipeWire graph of the app's user
+  if id tesla >/dev/null 2>&1 && command -v wpctl >/dev/null; then
+    t runuser -u tesla -- env XDG_RUNTIME_DIR=/run/tesla PIPEWIRE_RUNTIME_DIR=/run/tesla wpctl status > "$d/audio.txt"
+  fi
+  # the device's settings that are not secret, and the firmware's boot configuration
+  for f in display.env gpu.env locale.env keyboard.env diagnostics.env atl.env appupdate.env; do
+    [[ -r "/etc/teslalinux/$f" ]] && cp "/etc/teslalinux/$f" "$d/state/$f"
+  done
+  for f in /boot/firmware/config.txt /boot/firmware/cmdline.txt; do
+    [[ -r "$f" ]] && cp "$f" "$d/state/boot-$(basename "$f")"
+  done
+  # the gates (the account's phone number masked by the service, no token) and the web server's errors
+  curl -s -m 3 http://127.0.0.1:8082/api/gates > "$d/state/gates.json" 2>/dev/null || rm -f "$d/state/gates.json"
+  [[ -r /var/log/nginx/error.log ]] && tail -c 1M /var/log/nginx/error.log > "$d/log/nginx-error.log"
+  return 0
 }
 
 prune() {

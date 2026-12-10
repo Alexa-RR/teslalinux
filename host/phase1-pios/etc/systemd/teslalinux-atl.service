@@ -37,6 +37,8 @@ EnvironmentFile=-/etc/teslalinux/locale.env
 EnvironmentFile=-/etc/teslalinux/keyboard.env
 # the app's interface, phone or car (teslalinux-set-app-interface, from the settings page)
 EnvironmentFile=-/etc/teslalinux/interface.env
+# Waze debug logging (teslalinux-set-diagnostics, Settings > Device > Diagnostics)
+EnvironmentFile=-/etc/teslalinux/diagnostics.env
 # the first launch after an app update logs the health marker (teslalinux-appupdate, docs/APP-UPDATES.md)
 EnvironmentFile=-/run/teslalinux/appupdate-health.env
 ExecStart=/usr/local/bin/teslalinux-atl

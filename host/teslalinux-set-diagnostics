@@ -1,0 +1,86 @@
+#!/bin/bash
+# teslalinux: the diagnostics the driver chooses on the settings page (Settings > Device > Diagnostics).
+# Both are off until turned on.
+#
+#   teslalinux-set-diagnostics share on|off        Share diagnostics with the developer: problems are
+#                                                  reported by themselves (teslalinux-diag.service,
+#                                                  host/teslalinux-diag) and the map's Send logs button
+#                                                  shows; the system journal is kept on disk (the last
+#                                                  JOURNAL_MAX) so a freeze, a restart or a power cut no
+#                                                  longer loses what came before it. Off: the journal is
+#                                                  in RAM again and the kept one is deleted.
+#   teslalinux-set-diagnostics waze-debug on|off   Waze's own log at debug level (its voice guidance,
+#                                                  routing and map decisions); the app restarts to take it
+#                                                  (host/phase1-pios/teslalinux-atl writes Waze's setting)
+#   teslalinux-set-diagnostics status              JSON {share, wazeDebug, journalKept}
+#
+# The choices are /etc/teslalinux/diagnostics.env (TESLALINUX_DIAG_SHARE, TESLALINUX_WAZE_DEBUG: 1 or 0),
+# which teslalinux-atl.service and teslalinux-diag.service read. Run as root (one sudoers rule).
+set -euo pipefail
+
+ENV_FILE="${TESLALINUX_DIAG_ENV:-/etc/teslalinux/diagnostics.env}"
+# after the installer's journald.conf.d/teslalinux.conf (Storage=volatile): drop-ins apply in name order
+JOURNAL_CONF="${TESLALINUX_DIAG_JOURNAL_CONF:-/etc/systemd/journald.conf.d/zz-teslalinux-diagnostics.conf}"
+JOURNAL_MAX="${TESLALINUX_DIAG_JOURNAL_MAX:-200M}"
+RESTART_APP="${TESLALINUX_RESTART_APP:-/usr/local/bin/teslalinux-restart-app}"
+
+die() { echo "teslalinux-set-diagnostics: $*" >&2; exit 1; }
+
+get() { # NAME: 1 or 0
+	local v=0
+	[[ -r "$ENV_FILE" ]] && v=$(sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1)
+	[[ "$v" == 1 ]] && echo 1 || echo 0
+}
+
+write_env() { # SHARE WAZE_DEBUG
+	local t
+	t=$(mktemp "${ENV_FILE}.XXXXXX")
+	printf '# teslalinux diagnostics (teslalinux-set-diagnostics, Settings > Device > Diagnostics)\nTESLALINUX_DIAG_SHARE=%s\nTESLALINUX_WAZE_DEBUG=%s\n' "$1" "$2" > "$t"
+	chmod 0644 "$t"
+	mv -f "$t" "$ENV_FILE"
+}
+
+have_systemd() { [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null; }
+
+share() {
+	write_env "$1" "$(get TESLALINUX_WAZE_DEBUG)"
+	have_systemd || return 0
+	if [[ "$1" == 1 ]]; then
+		install -d -m 0755 "$(dirname "$JOURNAL_CONF")"
+		printf '# teslalinux: Share diagnostics is on (teslalinux-set-diagnostics): the journal kept on disk\n[Journal]\nStorage=persistent\nSystemMaxUse=%s\n' "$JOURNAL_MAX" > "$JOURNAL_CONF"
+		install -d -m 2755 -g systemd-journal /var/log/journal 2>/dev/null || install -d -m 2755 /var/log/journal
+		systemctl restart systemd-journald.service
+		journalctl --flush >/dev/null 2>&1 || true
+		systemctl enable --now teslalinux-diag.service >/dev/null 2>&1 || true
+	else
+		systemctl disable --now teslalinux-diag.service >/dev/null 2>&1 || true
+		rm -f "$JOURNAL_CONF"
+		systemctl restart systemd-journald.service
+		# what was kept goes with the choice
+		rm -rf /var/log/journal
+	fi
+}
+
+waze_debug() {
+	write_env "$(get TESLALINUX_DIAG_SHARE)" "$1"
+	"$RESTART_APP" >/dev/null 2>&1 || true
+}
+
+status() {
+	local kept=false
+	[[ -f "$JOURNAL_CONF" ]] && kept=true
+	printf '{"share": %s, "wazeDebug": %s, "journalKept": %s}\n' \
+		"$([[ $(get TESLALINUX_DIAG_SHARE) == 1 ]] && echo true || echo false)" \
+		"$([[ $(get TESLALINUX_WAZE_DEBUG) == 1 ]] && echo true || echo false)" "$kept"
+}
+
+onoff() {
+	case "${1:-}" in on) echo 1 ;; off) echo 0 ;; *) die "on or off, not '${1:-}'" ;; esac
+}
+
+case "${1:-}" in
+	share) [[ $EUID -eq 0 ]] || die "run as root"; share "$(onoff "${2:-}")" ;;
+	waze-debug) [[ $EUID -eq 0 ]] || die "run as root"; waze_debug "$(onoff "${2:-}")" ;;
+	status) status ;;
+	*) echo "usage: teslalinux-set-diagnostics share on|off | waze-debug on|off | status" >&2; exit 2 ;;
+esac

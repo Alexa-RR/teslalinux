@@ -194,6 +194,8 @@
         ["dev.boot", "device", "Start-up time", "boot start startup how long power on fast slow seconds", () => Boolean(this._bootShown())],
         ["dev.restartapp", "device", "Restart Waze", "restart waze frozen stuck reload"],
         ["dev.restart", "device", "Restart the device", "reboot restart pi power"],
+        ["dev.diag.share", "device", "Share diagnostics with the developer", "diagnostics share send logs report problems sentry developer bug"],
+        ["dev.diag.wazeDebug", "device", "Waze debug logging", "waze debug log logging verbose diagnostics"],
         ["dev.info", "device", "Model and serial number", "model serial kernel os about hostname"],
         ["dev.emulate", "device", "Emulate the Model 3 screen", "debug test emulate model 3 tesla car screen resolution scaling pixel ratio dpr computer"],
         ["dev.about", "device", "About Teslalinux", "about credits version licence license gpl source code github tesla android"],
@@ -2228,6 +2230,8 @@
       UI.setControl(ra, UI.armed("Restart Waze", "Tap again to restart", (b) => this._restartApp(ra, b)));
       out.push(UI.group("Restart", [ra, this._restartDeviceRow(Boolean(this.cache.sys && this.cache.sys.rebootRequired))]));
       out.push(await this._logsGroup(token));
+      const diag = await this._diagnosticsGroup();
+      if (diag) out.push(diag);
 
       const hot = st.hotspot || {};
       out.push(
@@ -2948,6 +2952,48 @@
      * restart or the car cutting the power loses it. Save keeps a snapshot on the device; each one
      * downloads later from any browser on the hotspot (GET /api/logsFile).
      */
+    /** Share diagnostics with the developer (opt-in) and Waze debug logging (GET/POST /api/diagnostics) */
+    async _diagnosticsGroup() {
+      const api = this.apiClient;
+      let d;
+      try {
+        d = await api.fetchDiagnostics();
+      } catch (_e) {
+        return null;
+      }
+      if (!d) return null;
+      const save = (row, changes, word) => UI.save(row, async () => {
+        const r = await api.setDiagnostics(changes);
+        if (!r.ok) throw UI.userError(r.message || "Not saved");
+      }, word);
+      const rows = [];
+      if (d.canShare) {
+        const share = UI.row({
+          id: "dev.diag.share",
+          title: "Share diagnostics with the developer",
+          detail: d.share ? "On: problems are reported by themselves, and the map has a Send logs button" : "Off",
+          more: [
+            "When something goes wrong (Waze crashes or freezes, a service fails, the car link or a gate fails, the Pi overheats), the device sends a report with its logs to the developer, by itself. The map also gets a button to send the logs at any time.",
+            "The logs hold what the device recorded, including where the car drove and the car's VIN. They also stay on the device across restarts now, so what came before a freeze or a power cut is not lost. Off deletes what was kept.",
+          ],
+          control: UI.toggle(d.share, (on) => save(share, { share: on }, on ? "On" : "Off").then((ok) => {
+            if (ok && global.TLLogsButton) global.TLLogsButton.check();
+            return ok;
+          }), "Share diagnostics with the developer"),
+        });
+        rows.push(share);
+      }
+      const debug = UI.row({
+        id: "dev.diag.wazeDebug",
+        title: "Waze debug logging",
+        detail: d.wazeDebug ? "On: Waze logs everything it decides" : "Off",
+        more: "Waze's own log at its most detailed: its voice guidance, routing and map decisions. Waze restarts to take it (about a minute). Its log then reaches back only about 15 minutes, so turn it on to find a problem, and off again after.",
+        control: UI.toggle(d.wazeDebug, (on) => save(debug, { wazeDebug: on }, on ? "On: Waze restarts" : "Off: Waze restarts"), "Waze debug logging"),
+      });
+      rows.push(debug);
+      return UI.group("Diagnostics", rows);
+    }
+
     async _logsGroup(token) {
       const api = this.apiClient;
       const fmt = UI.fmt;

@@ -81,6 +81,22 @@ class SentryLogsTest(unittest.TestCase):
         with open(self.path, "rb") as f:
             self.assertEqual(data, f.read())
 
+    def test_the_device_id_is_the_serial_numbers_end(self):
+        d = self.tmp.name
+        dt, ci = os.path.join(d, "serial-number"), os.path.join(d, "cpuinfo")
+        with open(dt, "wb") as f:
+            f.write(b"10000000a1b2c3d4\0")
+        self.assertEqual(sentrylogs.device_id(dt, ci), "A1B2C3D4")
+        os.remove(dt)
+        with open(ci, "w") as f:
+            f.write("processor\t: 0\nHardware\t: BCM2835\nSerial\t\t: 00000000e5f6a7b8\nModel\t: Raspberry Pi\n")
+        self.assertEqual(sentrylogs.device_id(dt, ci), "E5F6A7B8")
+        self.assertEqual(sentrylogs.device_id(dt + "x", ci + "x"), "")
+        ev, _ = sentrylogs.make_event({}, "m", user_id="A1B2C3D4")
+        self.assertEqual((ev["user"], ev["tags"]["device_id"]), ({"id": "A1B2C3D4"}, "A1B2C3D4"))
+        ev, _ = sentrylogs.make_event({}, "m", user_id="")
+        self.assertNotIn("user", ev)
+
     def test_errors_in_words(self):
         def fail(code):
             def opener(req, timeout):

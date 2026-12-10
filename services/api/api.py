@@ -129,9 +129,13 @@ Saved logs (host/teslalinux-logs), new routes only:
 * POST /api/logs          JSON {"action": "save", "reason"?} | {"action": "delete", "name"}: the root
                           helper (one sudoers rule); {ok, message, name (the new one), logs}
 * GET  /api/logsFile?name=NAME   one snapshot (tar.gz) as a download; 404 for any other name
-* GET  /api/logsSend      {"available": the release can send logs (a Sentry DSN in its MANIFEST)}
+* GET  /api/logsSend      {"available": the map's Send logs shows: the release can send logs (a Sentry DSN
+                          in its MANIFEST) and Share diagnostics is on}
 * POST /api/logsSend      JSON {"note"?: text}: a new snapshot, sent to the developer's Sentry project
                           (services/api/sentrylogs.py): {ok, message, code (for the developer)}
+* GET  /api/diagnostics   {canShare, share, wazeDebug}: Settings > Device > Diagnostics (both off until set)
+* POST /api/diagnostics   JSON {"share"?: bool, "wazeDebug"?: bool}: the root helper
+                          (host/teslalinux-set-diagnostics, one sudoers rule): {ok, message, ...state}
 
 The car's own link (docs/TESLA-LINK.md), new routes only:
 * GET  /api/carLink       {"running": teslalinux-carkey answers, "car": its state (the VIN, "link":
@@ -178,6 +182,9 @@ RESTART_APP = os.environ.get("TESLALINUX_RESTART_APP", "/usr/local/bin/teslalinu
 SET_LOCALE = os.environ.get("TESLALINUX_SET_LOCALE", "/usr/local/bin/teslalinux-set-locale")
 SET_KEYBOARD = os.environ.get("TESLALINUX_SET_KEYBOARD", "/usr/local/bin/teslalinux-set-keyboard")
 SET_GPU_SPEED = os.environ.get("TESLALINUX_SET_GPU_SPEED", "/usr/local/bin/teslalinux-set-gpu-speed")
+# teslalinux extension: Share diagnostics and Waze debug logging (Settings > Device > Diagnostics)
+SET_DIAGNOSTICS = os.environ.get("TESLALINUX_SET_DIAGNOSTICS", "/usr/local/bin/teslalinux-set-diagnostics")
+DIAG_ENV = os.environ.get("TESLALINUX_DIAG_ENV", "/etc/teslalinux/diagnostics.env")
 GPU_SPEEDS = ("standard", "faster", "fastest")
 KEYBOARD_ENV = os.environ.get("TESLALINUX_KEYBOARD_ENV", "/etc/teslalinux/keyboard.env")
 KEYBOARD_MODES = ("builtin", "device")
@@ -289,10 +296,10 @@ DISPLAY_FIELDS = (("width", tp.VD_WIDTH), ("height", tp.VD_HEIGHT), ("density", 
 REAR_DISPLAY_FIELDS = ("isRearDisplayEnabled", "isRearDisplayPrioritised")
 ROUTES_GET = {"configuration", "displayState", "deviceInfo", "health", "openUpdater", "certificate", "appState",
               "appUpdate", "locale", "keyboard", "appInterface", "status", "network", "systemUpdate", "wifiScan",
-              "gpuSpeed", "audioOutput", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsFile", "logsSend"}
+              "gpuSpeed", "audioOutput", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsFile", "logsSend", "diagnostics"}
 ROUTES_POST = set(TEXT_ROUTES) | {"displayState", "appRestart", "appUpdateSettings", "appUpdateCheck", "appUpdateUpload",
                                   "locale", "keyboard", "appInterface", "network", "systemUpdate", "gpuSpeed",
-                                  "audioOutput", "audioTest", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsSend"}
+                                  "audioOutput", "audioTest", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsSend", "diagnostics"}
 
 
 def props():
@@ -1119,9 +1126,48 @@ def sentry_dsn():
     return os.environ.get("TESLALINUX_SENTRY_DSN") or _manifest_fields().get("sentry_dsn", "")
 
 
+def diagnostics_choices():
+    """{share, wazeDebug} from diagnostics.env (teslalinux-set-diagnostics writes it; both off until set)"""
+    out = {"share": False, "wazeDebug": False}
+    for line in (_read(DIAG_ENV) or "").splitlines():
+        k, _, v = line.partition("=")
+        if k.strip() == "TESLALINUX_DIAG_SHARE":
+            out["share"] = v.strip() == "1"
+        elif k.strip() == "TESLALINUX_WAZE_DEBUG":
+            out["wazeDebug"] = v.strip() == "1"
+    return out
+
+
+def diagnostics_state():
+    """GET /api/diagnostics: {canShare: the release can send (a Sentry DSN), share, wazeDebug}"""
+    return dict(diagnostics_choices(), canShare=sentrylogs.parse_dsn(sentry_dsn()) is not None)
+
+
+def set_diagnostics(req):
+    """POST /api/diagnostics {"share"?: bool, "wazeDebug"?: bool}: the root helper (one sudoers rule).
+    (ok, message); None for a bad request."""
+    if not isinstance(req, dict) or not req or set(req) - {"share", "wazeDebug"} \
+            or not all(isinstance(v, bool) for v in req.values()):
+        return None
+    if req.get("share") and not sentrylogs.parse_dsn(sentry_dsn()):
+        return False, "This release cannot send diagnostics."
+    cmd = ["sudo", "-n", SET_DIAGNOSTICS] if APPLY_SUDO and os.geteuid() != 0 else [SET_DIAGNOSTICS]
+    for key, word in (("share", "share"), ("wazeDebug", "waze-debug")):
+        if key not in req:
+            continue
+        try:
+            r = subprocess.run(cmd + [word, "on" if req[key] else "off"], check=False, timeout=60, capture_output=True, text=True)
+        except (OSError, subprocess.SubprocessError) as e:
+            return False, "Not saved: %s" % e
+        if r.returncode != 0:
+            return False, (r.stderr.strip().splitlines() or ["the helper failed"])[-1].replace("teslalinux-set-diagnostics: ", "")
+    return True, "Saved"
+
+
 def logs_send_state():
-    """GET /api/logsSend"""
-    return {"available": sentrylogs.parse_dsn(sentry_dsn()) is not None}
+    """GET /api/logsSend: available = the map's Send logs button shows (the release can send, and
+    the driver turned on Share diagnostics)"""
+    return {"available": sentrylogs.parse_dsn(sentry_dsn()) is not None and diagnostics_choices()["share"]}
 
 
 _send_lock = threading.Lock()
@@ -1135,6 +1181,8 @@ def logs_send(req):
     dsn = sentry_dsn()
     if not sentrylogs.parse_dsn(dsn):
         return False, "Sending logs is not set up in this release.", None
+    if not diagnostics_choices()["share"]:
+        return False, "Turn on Share diagnostics in Settings > Device first.", None
     if not _send_lock.acquire(blocking=False):
         return False, "Already sending.", None
     try:
@@ -2610,6 +2658,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(saved_logs())
         if route == "logsSend":
             return self._json(logs_send_state())
+        if route == "diagnostics":
+            return self._json(diagnostics_state())
         if route == "logsFile":
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
             name = (q.get("name") or [""])[0]
@@ -2801,6 +2851,15 @@ class Handler(BaseHTTPRequestHandler):
             if res is None:
                 return self._error()
             return self._json({"ok": res[0], "message": res[1], "code": res[2]})
+        if route == "diagnostics":
+            try:
+                req = json.loads(body.decode("utf-8") or "null")
+            except (ValueError, UnicodeDecodeError):
+                return self._error()
+            res = set_diagnostics(req)
+            if res is None:
+                return self._error()
+            return self._json(dict(diagnostics_state(), ok=res[0], message=res[1]))
         if route == "releaseUpdate":
             try:
                 req = json.loads(body.decode("utf-8") or "null")

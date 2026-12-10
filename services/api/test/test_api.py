@@ -116,6 +116,14 @@ with open(os.path.join(TMP, "teslalinux-logs"), "w") as f:
             '  delete) [ -f "$D/$2" ] || { echo "teslalinux-logs: no such log: $2" >&2; exit 1; }; rm -f "$D/$2" ;;\n'
             'esac\n' % LOGS_DIR)
 os.chmod(os.path.join(TMP, "teslalinux-logs"), 0o755)
+# the diagnostics helper: writes the env file as the real one does (without systemd and root)
+with open(os.path.join(TMP, "set-diagnostics"), "w") as f:
+    f.write('#!/bin/sh\nE="%s"\nS=$(sed -n "s/^TESLALINUX_DIAG_SHARE=//p" "$E" 2>/dev/null); W=$(sed -n "s/^TESLALINUX_WAZE_DEBUG=//p" "$E" 2>/dev/null)\n'
+            'v=0; [ "$2" = on ] && v=1\ncase "$1" in share) S=$v ;; waze-debug) W=$v ;; *) exit 2 ;; esac\n'
+            'printf "TESLALINUX_DIAG_SHARE=%%s\\nTESLALINUX_WAZE_DEBUG=%%s\\n" "${S:-0}" "${W:-0}" > "$E"\n' % os.path.join(TMP, "diagnostics.env"))
+os.chmod(os.path.join(TMP, "set-diagnostics"), 0o755)
+os.environ.update({"TESLALINUX_SET_DIAGNOSTICS": os.path.join(TMP, "set-diagnostics"),
+                   "TESLALINUX_DIAG_ENV": os.path.join(TMP, "diagnostics.env")})
 os.environ.update({
     "TESLALINUX_LOGS_HELPER": os.path.join(TMP, "teslalinux-logs"),
     "TESLALINUX_LOGS_DIR": LOGS_DIR,
@@ -644,6 +652,12 @@ class LogsSend(unittest.TestCase):
             self.assertEqual((code, json.loads(body)["ok"]), (200, False))
             with open(manifest, "w") as f:
                 f.write("format=1\nversion=20261210-abc\nrelease=v0.9.3\nsentry_dsn=https://abc123@o1.ingest.sentry.io/42\n")
+            # the button and sending wait for the driver's Share diagnostics
+            self.assertEqual(json.loads(call("logsSend")[2]), {"available": False})
+            code, _, body = call("logsSend", "POST", "{}", "application/json")
+            self.assertIn("Share diagnostics", json.loads(body)["message"])
+            code, _, body = call("diagnostics", "POST", json.dumps({"share": True}), "application/json")
+            self.assertEqual((code, json.loads(body)["share"]), (200, True))
             self.assertEqual(json.loads(call("logsSend")[2]), {"available": True})
             got = {}
 
@@ -669,6 +683,32 @@ class LogsSend(unittest.TestCase):
                     f.write(saved)
             for n in os.listdir(LOGS_DIR):
                 os.remove(os.path.join(LOGS_DIR, n))
+            if os.path.exists(os.environ["TESLALINUX_DIAG_ENV"]):
+                os.remove(os.environ["TESLALINUX_DIAG_ENV"])
+
+    def test_diagnostics_choices(self):
+        manifest = os.environ["TESLALINUX_DIST_MANIFEST"]
+        saved = open(manifest).read() if os.path.exists(manifest) else None
+        try:
+            with open(manifest, "w") as f:
+                f.write("format=1\nsentry_dsn=\n")
+            st = json.loads(call("diagnostics")[2])
+            self.assertEqual(st, {"canShare": False, "share": False, "wazeDebug": False})
+            # Waze debug logging works without sending; sharing needs a release that can send
+            code, _, body = call("diagnostics", "POST", json.dumps({"wazeDebug": True}), "application/json")
+            self.assertEqual((json.loads(body)["ok"], json.loads(body)["wazeDebug"]), (True, True))
+            code, _, body = call("diagnostics", "POST", json.dumps({"share": True}), "application/json")
+            self.assertEqual((json.loads(body)["ok"], json.loads(body)["share"]), (False, False))
+            for bad in ({}, {"share": "yes"}, {"other": True}, []):
+                self.assertEqual(call("diagnostics", "POST", json.dumps(bad), "application/json")[0], 500, bad)
+        finally:
+            if saved is None:
+                os.remove(manifest)
+            else:
+                with open(manifest, "w") as f:
+                    f.write(saved)
+            if os.path.exists(os.environ["TESLALINUX_DIAG_ENV"]):
+                os.remove(os.environ["TESLALINUX_DIAG_ENV"])
 
 
 class CarLink(unittest.TestCase):

@@ -81,7 +81,8 @@ UNITS=(teslalinux-netconfig.service teslalinux-dbus.service teslalinux-uplink.se
   teslalinux-gates.service teslalinux-grok.service teslalinux-carkey.service teslalinux-carsync.service
   teslalinux-clockguard.service)
 # installed, never enabled here: teslalinux-set-grok enables it while Grok remote control is on
-OPTIONAL_UNITS=(teslalinux-cloudflared.service)
+# teslalinux-diag: teslalinux-set-diagnostics enables it while Share diagnostics is on
+OPTIONAL_UNITS=(teslalinux-cloudflared.service teslalinux-diag.service)
 APP_UNITS=(teslalinux-atl.service teslalinux-audio.service teslalinux-gps.service teslalinux-api.service
   teslalinux-pipewire-pulse.service teslalinux-wireplumber.service teslalinux-pipewire.service tacomp.service teslalinux-dbus.service)
 # runtime packages next to the dist's MANIFEST list (tools/debian/carstack.sh, host/phase1-pios/provision.sh)
@@ -688,7 +689,7 @@ step_files() {
   cp -r "$P/host/phase1-pios/etc/." /usr/share/teslalinux/templates/
   install -m 0644 "$P/host/phase1-pios/env" /usr/share/teslalinux/env.template
   for f in teslalinux-render teslalinux-restart-app teslalinux-set-locale teslalinux-set-keyboard teslalinux-set-app-interface teslalinux-network \
-           teslalinux-system-update teslalinux-uplink teslalinux-usb-quirks teslalinux-dexopt teslalinux-set-gpu-speed teslalinux-boottime teslalinux-logs teslalinux-clockguard; do
+           teslalinux-system-update teslalinux-uplink teslalinux-usb-quirks teslalinux-dexopt teslalinux-set-gpu-speed teslalinux-boottime teslalinux-logs teslalinux-clockguard teslalinux-set-diagnostics teslalinux-diag; do
     put_file "$P/host/$f" "/usr/local/bin/$f" 0755
   done
   put_file "$P/host/phase1-pios/teslalinux-apply-display" /usr/local/bin/teslalinux-apply-display 0755
@@ -731,7 +732,7 @@ step_files() {
   install -m 0755 "$P/tools/apps/install-app.sh" "$P/tools/apps/apk-info.py" "$P/tools/apps/waze-map-pacing.py" "$P/tools/apps/waze-speedometer.py" "$LIB/apps/"
   install -m 0644 "$P/tools/apps/apk_verify.py" "$LIB/apps/"
   install -m 0644 "$P/host/local/check.py" "$P/services/display/test/ws-client.py" "$LIB/check/"
-  put_str /etc/sudoers.d/teslalinux 0440 'tesla ALL=(root) NOPASSWD: /usr/local/bin/teslalinux-apply-display, /usr/local/bin/teslalinux-restart-app, /usr/local/bin/teslalinux-set-locale, /usr/local/bin/teslalinux-set-keyboard, /usr/local/bin/teslalinux-set-app-interface, /usr/local/bin/teslalinux-network, /usr/local/bin/teslalinux-system-update, /usr/local/bin/teslalinux-set-gpu-speed, /usr/local/bin/teslalinux-set-grok, /usr/local/bin/teslalinux-logs\n'
+  put_str /etc/sudoers.d/teslalinux 0440 'tesla ALL=(root) NOPASSWD: /usr/local/bin/teslalinux-apply-display, /usr/local/bin/teslalinux-restart-app, /usr/local/bin/teslalinux-set-locale, /usr/local/bin/teslalinux-set-keyboard, /usr/local/bin/teslalinux-set-app-interface, /usr/local/bin/teslalinux-network, /usr/local/bin/teslalinux-system-update, /usr/local/bin/teslalinux-set-gpu-speed, /usr/local/bin/teslalinux-set-grok, /usr/local/bin/teslalinux-logs, /usr/local/bin/teslalinux-set-diagnostics\n'
   visudo -cq -f /etc/sudoers.d/teslalinux || die "sudoers check failed for /etc/sudoers.d/teslalinux"
   for f in "${UNITS[@]}" "${OPTIONAL_UNITS[@]}" teslalinux-tls-fetch.service teslalinux-tls-fetch.timer; do
     put_file "$P/host/phase1-pios/etc/systemd/$f" "/etc/systemd/system/$f" 0644
@@ -1660,6 +1661,13 @@ cmd_uninstall() {
   # settings and the root-only token
   systemctl disable --now "${OPTIONAL_UNITS[@]}" teslalinux-grok.service 2>/dev/null || true
   rm -rf /etc/teslalinux/grok /etc/teslalinux/grok.env
+  # Share diagnostics (teslalinux-set-diagnostics, not an install run): the journal back in RAM, the
+  # kept one deleted
+  if [[ -f /etc/systemd/journald.conf.d/zz-teslalinux-diagnostics.conf ]]; then
+    rm -f /etc/systemd/journald.conf.d/zz-teslalinux-diagnostics.conf
+    systemctl restart systemd-journald.service 2>/dev/null || true
+    rm -rf /var/log/journal
+  fi
   # every backup set, oldest first: the first record of a path or unit is its state before teslalinux
   declare -gA DONE_PATH=() DONE_UNIT=()
   local set d b sets=()

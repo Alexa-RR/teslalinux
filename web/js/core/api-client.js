@@ -107,6 +107,15 @@
       return this._postJson(this.apiBaseUrl + "/gpuSpeed", { speed });
     }
 
+    // teslalinux: Share diagnostics and Waze debug logging ({canShare, share, wazeDebug}; services/api/api.py)
+    fetchDiagnostics() {
+      return this._fetchJson(this.apiBaseUrl + "/diagnostics");
+    }
+
+    setDiagnostics(changes) {
+      return this._postJsonResult(this.apiBaseUrl + "/diagnostics", changes);
+    }
+
     // teslalinux: the app's interface ("phone" | "car"; services/api/api.py)
     fetchAppInterface() {
       return this._fetchJson(this.apiBaseUrl + "/appInterface");

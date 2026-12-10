@@ -1,0 +1,23 @@
+[Unit]
+Description=teslalinux: problems reported to the developer by themselves (Share diagnostics; host/teslalinux-diag)
+# enabled and disabled by teslalinux-set-diagnostics (Settings > Device > Diagnostics), never by the installer
+After=systemd-journald.service network-online.target
+
+[Service]
+Type=simple
+# root: the whole journal, the firmware's throttling flags, the logs helper
+EnvironmentFile=-/etc/teslalinux/diagnostics.env
+Environment=TESLALINUX_LIB=/usr/local/lib/teslalinux
+ExecStart=/usr/bin/python3 -I /usr/local/bin/teslalinux-diag
+Restart=on-failure
+RestartSec=10
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+# the snapshots the logs helper writes
+ReadWritePaths=/var/lib/teslalinux/logs
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -25,14 +25,24 @@ version's.
   seconds to connect to the car, then joins it again. The car's own Wi-Fi and the LTE stick
   stay on.
 
-### Send logs to the developer
+### Diagnostics: problems reach the developer by themselves (opt-in)
 
-*A button on the map.*
+*Settings > Device > Diagnostics, and a button on the map.*
 
-- A bug button among the map's buttons sends the device's logs to the developer: Waze's own log,
-  the device's log since it started and the car link's state. The panel says what they contain
-  (where the car drove, the car's VIN) before anything is sent, and shows a code to tell the
-  developer afterwards. It shows only in releases that can send logs.
+- **Share diagnostics with the developer** (off until you turn it on): when something goes wrong
+  (Waze crashes or freezes, a service fails, the car link or a gate fails, the Pi overheats or gets
+  too little power), the device sends a report with its logs to the developer by itself.
+- With it on, a bug button among the map's buttons sends the logs at any time: the panel says what
+  they contain (where the car drove, the car's VIN) before anything is sent, and shows a code to
+  tell the developer afterwards.
+- With it on, the device keeps its logs across restarts, so what happened before a freeze, a
+  restart or a power cut is no longer lost. Turning it off deletes what was kept.
+- Saved logs hold much more: the restarts before this one, Bluetooth and the car link, Wi-Fi
+  signal and band, the mobile connection, temperatures and power, processes and memory, sound,
+  the settings and the gates. Never the passwords, logins or tokens.
+- **Waze debug logging** (off until you turn it on): Waze's own log at its most detailed, to find
+  a problem with its voice guidance, routes or map.
+- See docs/DIAGNOSTICS.md.
 
 ### Restart the device from the Settings front page
 
@@ -49,6 +59,13 @@ version's.
   snapshot as its attachment, one envelope, standard library only; the event is tagged with the
   code). The DSN comes from the dist's MANIFEST (`sentry_dsn=`, written by `pack-dist.sh` from the
   release workflow's secret `SENTRY_DSN`) or `TESLALINUX_SENTRY_DSN`.
+- Diagnostics: `host/teslalinux-diag` (`teslalinux-diag.service`, enabled only while Share
+  diagnostics is on) follows the journal and the firmware's throttling flags and reports by rule
+  (fingerprinted, rate-limited, logs attached to errors); `host/teslalinux-set-diagnostics` (root,
+  sudoers) writes `/etc/teslalinux/diagnostics.env`, the journald drop-in
+  `zz-teslalinux-diagnostics.conf` (Storage=persistent, 200 MB) and the unit's state;
+  `GET/POST /api/diagnostics`; `/api/logsSend` needs Share diagnostics on; `teslalinux-atl` writes
+  Waze's `General/Log level` row in `waze_config.db` for Waze debug logging.
 
 ## [0.9.2] - 2026-12-10
 

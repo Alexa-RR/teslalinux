@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""teslalinux-diag: problems reported to the developer's Sentry project by themselves.
+
+Runs only while the driver has turned on Settings > Device > Diagnostics > Share diagnostics
+(teslalinux-set-diagnostics enables teslalinux-diag.service; TESLALINUX_DIAG_SHARE=1). It follows the
+system journal (journalctl -f -o json) and the firmware's throttling flags, and sends one Sentry event
+(services/api/sentrylogs.py, the release's DSN) when something goes wrong:
+
+  unit-failed    a teslalinux service, the compositor, nginx, the hotspot, Bluetooth or the network
+                 failed or was killed (Waze's own crash or restart included)
+  app-crash      Waze's fatal errors (FATAL EXCEPTION, Fatal signal, SIGSEGV, Abort message)
+  traceback      a Python traceback in one of the teslalinux services
+  clock-jump     teslalinux-clockguard restarted Waze because the clock moved
+  undervoltage, storage, kernel-bug, oom, gpu   the kernel's
+  carlink        the car's Bluetooth link failed to connect again and again while the car was there,
+                 or the Wi-Fi paused for it did not come back
+  gate-failed    a gate did not open
+  update-failed  a release or app update was rolled back or failed its health check
+  throttled      the firmware reports under-voltage, throttling or its temperature limit (once a boot)
+
+Each kind (its "fingerprint") is one Sentry issue. An event carries the matched lines, the last 100
+journal lines before it (breadcrumbs), and the release, the device's model and uptime; errors also carry
+a fresh log snapshot (host/teslalinux-logs, at most one every SNAPSHOT_EVERY_S). The same fingerprint is
+sent at most once every SAME_EVERY_S (the repeats in between are counted in the next one), and at most
+MAX_PER_HOUR events go out an hour.
+
+  teslalinux-diag            run (teslalinux-diag.service, as root: the journal, the logs helper)
+  teslalinux-diag test       send one test event now and print its code
+"""
+import collections
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.environ.get("TESLALINUX_LIB", "/usr/local/lib/teslalinux"))
+import sentrylogs  # noqa: E402
+
+MANIFEST = os.environ.get("TESLALINUX_DIST_MANIFEST", "/opt/teslalinux/MANIFEST")
+LOGS_HELPER = os.environ.get("TESLALINUX_LOGS_HELPER", "/usr/local/bin/teslalinux-logs")
+LOGS_DIR = os.environ.get("TESLALINUX_LOGS_DIR", "/var/lib/teslalinux/logs")
+SAME_EVERY_S = 30 * 60
+MAX_PER_HOUR = 20
+SNAPSHOT_EVERY_S = 15 * 60
+CARLINK_ABORTS = 4            # this many failed connections to a car that is there ...
+CARLINK_WINDOW_S = 15 * 60    # ... within this long is a carlink event
+THROTTLE_EVERY_S = 60
+
+WATCHED_UNITS = r"(teslalinux[\w.-]*|tacomp|nginx|hostapd|dnsmasq|bluetooth|NetworkManager|ModemManager|systemd-timesyncd)"
+UNIT_FAILED = re.compile(r"^" + WATCHED_UNITS + r"\.service: (?:Failed with result '([^']+)'|Main process exited, code=(dumped|killed), status=(\S+))")
+APP_FATAL = re.compile(r"FATAL EXCEPTION|Fatal signal \d+|\bSIGSEGV\b|Abort message")
+TRACEBACK = "Traceback (most recent call last):"
+KERNEL = [
+    (re.compile(r"Under-?voltage detected", re.I), "undervoltage", "warning"),
+    (re.compile(r"I/O error|nvme\S*:.*(timeout|reset|error)|mmc\d+:.*error|EXT4-fs error", re.I), "storage", "error"),
+    (re.compile(r"\bOops\b|\bBUG:|Call trace|blocked for more than \d+ seconds|hung_task"), "kernel-bug", "error"),
+    (re.compile(r"Out of memory: Killed process \d+ \((\S+)\)"), "oom", "error"),
+    (re.compile(r"v3d\S*:.*(hang|reset|timeout|GPU hang)", re.I), "gpu", "error"),
+]
+GATE = re.compile(r"(auto-open|open) gate (\S+) output \d+: (\S+)")
+UPDATE_FAILED = re.compile(r"rolling back|rolled back|roll(ed)? ?back|health check failed", re.I)
+THROTTLE_BITS = {0: "under-voltage now", 1: "ARM frequency capped now", 2: "throttled now", 3: "soft temperature limit now"}
+
+
+def unit_of(e):
+    u = e.get("_SYSTEMD_UNIT") or ""
+    return u[:-len(".service")] if u.endswith(".service") else u
+
+
+def ident_of(e):
+    return e.get("SYSLOG_IDENTIFIER") or unit_of(e) or "?"
+
+
+def message_of(e):
+    m = e.get("MESSAGE")
+    if isinstance(m, list):  # journalctl's JSON gives non-UTF-8 messages as byte lists
+        m = bytes(x & 0xFF for x in m).decode("utf-8", "replace")
+    return m if isinstance(m, str) else ""
+
+
+class Watcher:
+    """the rules: feed() takes one journal entry and returns the problems it completes, each
+    {fingerprint, title, level, rule, unit, lines}"""
+
+    def __init__(self, now=time.monotonic):
+        self.now = now
+        self.recent = collections.deque(maxlen=100)
+        self.tracebacks = {}          # unit -> lines of a traceback being read
+        self.carlink = collections.deque()
+
+    def breadcrumbs(self):
+        return [dict(b) for b in self.recent]
+
+    def feed(self, e):
+        msg = message_of(e)
+        if not msg:
+            return []
+        ident = ident_of(e)
+        unit = unit_of(e)
+        ts = e.get("__REALTIME_TIMESTAMP")
+        out = self._rules(e, ident, unit, msg)
+        self.recent.append({"timestamp": int(ts) / 1e6 if ts and str(ts).isdigit() else time.time(),
+                            "category": ident, "message": msg[:500],
+                            "level": "error" if e.get("PRIORITY") in ("0", "1", "2", "3") else "info"})
+        return out
+
+    def _rules(self, e, ident, unit, msg):
+        out = []
+        # a traceback goes on until a line that is not indented: that line is the exception
+        tb = self.tracebacks.get(unit)
+        if tb is not None:
+            tb.append(msg)
+            if not msg.startswith((" ", "\t")) and msg != TRACEBACK:
+                del self.tracebacks[unit]
+                exc = msg.strip()
+                frames = [x.strip() for x in tb if x.strip().startswith("File ")]
+                out.append(self._p(["traceback", unit, exc.split(":")[0], frames[-1] if frames else ""],
+                                   "%s: %s" % (unit or ident, exc[:150]), "error", "traceback", unit, tb))
+            return out
+        if TRACEBACK in msg and unit.startswith("teslalinux"):
+            self.tracebacks[unit] = [msg]
+            return out
+        if ident == "systemd":
+            m = UNIT_FAILED.match(msg)
+            if m:
+                name, result = m.group(1), m.group(2) or ("%s %s" % (m.group(3), m.group(4)))
+                what = "Waze" if name == "teslalinux-atl" else name
+                out.append(self._p(["unit-failed", name, result], "%s failed (%s)" % (what, result), "error",
+                                   "unit-failed", name, [msg]))
+            return out
+        if unit == "teslalinux-atl" and APP_FATAL.search(msg):
+            line = re.sub(r"\b\d+\b", "N", msg.strip())[:120]
+            out.append(self._p(["app-crash", line], "Waze crashed: %s" % msg.strip()[:150], "error", "app-crash", unit, [msg]))
+            return out
+        if ident == "teslalinux-clockguard" and "restarting the app" in msg:
+            out.append(self._p(["clock-jump"], "The clock moved: Waze was restarted", "warning", "clock-jump", unit, [msg]))
+            return out
+        if e.get("_TRANSPORT") == "kernel" or ident == "kernel":
+            for rx, kind, level in KERNEL:
+                m = rx.search(msg)
+                if m:
+                    extra = [m.group(1)] if kind == "oom" else []
+                    out.append(self._p([kind] + extra, "Kernel: %s" % msg.strip()[:150], level, kind, "kernel", [msg]))
+                    break
+            return out
+        if ident == "teslalinux-carkey":
+            if "le-connection-abort-by-local" in msg:
+                t = self.now()
+                self.carlink.append(t)
+                while self.carlink and t - self.carlink[0] > CARLINK_WINDOW_S:
+                    self.carlink.popleft()
+                if len(self.carlink) >= CARLINK_ABORTS:
+                    self.carlink.clear()
+                    out.append(self._p(["carlink", "abort"], "The car's Bluetooth link keeps failing to connect",
+                                       "warning", "carlink", unit, [msg]))
+            elif "did not connect again" in msg:
+                out.append(self._p(["carlink", "wifi-not-back"], "Wi-Fi paused for the car link did not come back",
+                                   "error", "carlink", unit, [msg]))
+            return out
+        if unit == "teslalinux-gates":
+            m = GATE.search(msg)
+            if m and m.group(3) != "ok":
+                out.append(self._p(["gate-failed", m.group(3)], "A gate did not open (%s)" % m.group(3), "warning",
+                                   "gate-failed", unit, [msg]))
+            return out
+        if unit.startswith(("teslalinux-release-update", "teslalinux-appupdate")) and UPDATE_FAILED.search(msg):
+            out.append(self._p(["update-failed", unit], "%s: %s" % (unit, msg.strip()[:150]), "error", "update-failed", unit, [msg]))
+        return out
+
+    @staticmethod
+    def _p(fingerprint, title, level, rule, unit, lines):
+        return {"fingerprint": [str(x) for x in fingerprint], "title": title, "level": level, "rule": rule,
+                "unit": unit, "lines": [str(x)[:1000] for x in lines][-60:]}
+
+
+class Limiter:
+    """the same fingerprint once every SAME_EVERY_S (repeats counted), MAX_PER_HOUR in all"""
+
+    def __init__(self, now=time.monotonic):
+        self.now = now
+        self.last = {}
+        self.repeats = collections.Counter()
+        self.sent = collections.deque()
+
+    def allow(self, fp):
+        key = "\x00".join(fp)
+        t = self.now()
+        while self.sent and t - self.sent[0] > 3600:
+            self.sent.popleft()
+        if key in self.last and t - self.last[key] < SAME_EVERY_S:
+            self.repeats[key] += 1
+            return None
+        if len(self.sent) >= MAX_PER_HOUR:
+            self.repeats[key] += 1
+            return None
+        self.last[key] = t
+        self.sent.append(t)
+        return self.repeats.pop(key, 0)
+
+
+def manifest():
+    out = {}
+    try:
+        with open(MANIFEST) as f:
+            for line in f:
+                k, sep, v = line.partition("=")
+                if sep and not k.startswith("#"):
+                    out[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return out
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip("\0 \n")
+    except OSError:
+        return ""
+
+
+class Reporter:
+    def __init__(self, send=sentrylogs.send_event, now=time.monotonic):
+        m = manifest()
+        self.dsn = os.environ.get("TESLALINUX_SENTRY_DSN") or m.get("sentry_dsn", "")
+        self.release = m.get("release")
+        self.tags = {"release_tag": m.get("release"), "dist": m.get("version"),
+                     "model": read("/proc/device-tree/model"), "device": os.uname().nodename}
+        self.send = send
+        self.now = now
+        self.limiter = Limiter(now)
+        self.snapshot_at = -1e9
+        self.lock = threading.Lock()
+
+    def snapshot(self, title):
+        if self.now() - self.snapshot_at < SNAPSHOT_EVERY_S:
+            return None
+        self.snapshot_at = self.now()
+        try:
+            r = subprocess.run([LOGS_HELPER, "save", "auto: " + title[:150]], capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        name = r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else ""
+        return os.path.join(LOGS_DIR, name) if name else None
+
+    def report(self, p, breadcrumbs):
+        with self.lock:
+            repeats = self.limiter.allow(p["fingerprint"])
+            if repeats is None:
+                return None
+            path = self.snapshot(p["title"]) if p["level"] == "error" else None
+            extra = {"lines": "\n".join(p["lines"]), "repeats since the last report": repeats,
+                     "uptime": read("/proc/uptime").split(" ")[0]}
+            try:
+                code = self.send(self.dsn, p["title"], dict(self.tags, rule=p["rule"], unit=p["unit"]),
+                                 release=self.release, level=p["level"], logger="teslalinux.diag",
+                                 fingerprint=["teslalinux"] + p["fingerprint"], extra=extra,
+                                 breadcrumbs=breadcrumbs, path=path)
+            except sentrylogs.SendError as e:
+                print("teslalinux-diag: not sent (%s): %s" % (p["title"], e), flush=True)
+                return None
+            print("teslalinux-diag: reported %s (%s)%s" % (p["title"], code, " with logs" if path else ""), flush=True)
+            return code
+
+
+def throttle_loop(reporter, watcher):
+    """the firmware's throttling flags (vcgencmd get_throttled): each one once a boot"""
+    seen = set()
+    while True:
+        try:
+            out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=10).stdout
+            bits = int(out.strip().split("=")[1], 16)
+        except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+            return  # not a Pi (or no vcgencmd): nothing to watch
+        for bit, what in THROTTLE_BITS.items():
+            if bits & (1 << bit) and bit not in seen:
+                seen.add(bit)
+                temp = subprocess.run(["vcgencmd", "measure_temp"], capture_output=True, text=True).stdout.strip()
+                reporter.report(Watcher._p(["throttled", what], "Raspberry Pi: %s (%s)" % (what, temp), "warning",
+                                           "throttled", "firmware", ["get_throttled=0x%x %s" % (bits, temp)]),
+                                watcher.breadcrumbs())
+        time.sleep(THROTTLE_EVERY_S)
+
+
+def main():
+    if sys.argv[1:] == ["test"]:
+        r = Reporter()
+        code = r.report(Watcher._p(["test"], "Diagnostics test", "info", "test", "teslalinux-diag", ["a test event"]), [])
+        print(code or "not sent")
+        return 0 if code else 1
+    if os.environ.get("TESLALINUX_DIAG_SHARE") != "1":
+        print("teslalinux-diag: Share diagnostics is off", flush=True)
+        return 0
+    reporter = Reporter()
+    if not sentrylogs.parse_dsn(reporter.dsn):
+        print("teslalinux-diag: this release cannot send (no Sentry DSN)", flush=True)
+        return 0
+    watcher = Watcher()
+    threading.Thread(target=throttle_loop, args=(reporter, watcher), daemon=True).start()
+    p = subprocess.Popen(["journalctl", "-f", "-o", "json", "-n", "0"], stdout=subprocess.PIPE, text=True, bufsize=1)
+    print("teslalinux-diag: watching", flush=True)
+    for line in p.stdout:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        for problem in watcher.feed(e):
+            crumbs = watcher.breadcrumbs()
+            threading.Thread(target=reporter.report, args=(problem, crumbs), daemon=True).start()
+    return p.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

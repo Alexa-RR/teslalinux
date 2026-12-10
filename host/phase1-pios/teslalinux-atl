@@ -331,6 +331,39 @@ if [[ -x "$DEXOPT" && "${TESLALINUX_DEXOPT:-0}" == 1 ]]; then
 fi
 
 ATL_ARGS=("${APKS[@]}" -w "$W" -h "$H" --sdk-int "$SDK_INT" ${JVM_OPTS[@]+"${JVM_OPTS[@]}"} ${LAUNCH_ARGS[@]+"${LAUNCH_ARGS[@]}"} "$@")
+# Waze's own log at debug level (Settings > Device > Diagnostics > Waze debug logging,
+# TESLALINUX_WAZE_DEBUG from /etc/teslalinux/diagnostics.env): Waze reads it at its start from its
+# settings database, waze_config.db, table config_values, row (preferences, General, Log level); "1" is
+# debug (Waze logs "Changing log level from 2 to 1"). Written here, before the app runs, and the row
+# removed again when off (Waze's own default, 2, applies). Its log then holds its voice guidance,
+# routing and map decisions, about 2000 lines a minute, so it reaches back less far.
+WAZE_DB="$DATA_DIR/base.apk_/waze_config.db"
+if [[ -f "$WAZE_DB" ]]; then
+  python3 -I - "$WAZE_DB" "${TESLALINUX_WAZE_DEBUG:-0}" <<'EOF' >&2 || true
+import sqlite3, sys
+db, on = sys.argv[1], sys.argv[2] == "1"
+key = ("preferences", "General", "Log level")
+try:
+    c = sqlite3.connect(db, timeout=5)
+    cols = [r[1] for r in c.execute("PRAGMA table_info(config_values)")]
+    if len(cols) != 4:
+        print("teslalinux-atl: Waze's settings table has %d columns, not 4: its log level left as it is" % len(cols))
+        sys.exit(0)
+    where = " AND ".join('"%s" = ?' % n for n in cols[:3])
+    had = c.execute('SELECT "%s" FROM config_values WHERE %s' % (cols[3], where), key).fetchall()
+    if on and had != [("1",)]:
+        c.execute("DELETE FROM config_values WHERE " + where, key)
+        c.execute("INSERT INTO config_values VALUES (?, ?, ?, ?)", key + ("1",))
+        print("teslalinux-atl: Waze debug logging on")
+    elif not on and had:
+        c.execute("DELETE FROM config_values WHERE " + where, key)
+        print("teslalinux-atl: Waze debug logging off")
+    c.commit()
+    c.close()
+except sqlite3.Error as e:
+    print("teslalinux-atl: Waze's log level not set: %s" % e)
+EOF
+fi
 # the clock the app starts with, for teslalinux-clockguard: the wall clock and the time since boot
 APP_CLOCK="${TESLALINUX_APP_CLOCK:-${XDG_RUNTIME_DIR:-/run/tesla}/teslalinux-app-clock}"
 printf '%s %s\n' "$(date +%s.%N)" "$(cut -d' ' -f1 /proc/uptime)" > "$APP_CLOCK.$$" 2>/dev/null && mv -f "$APP_CLOCK.$$" "$APP_CLOCK" || rm -f "$APP_CLOCK.$$"
