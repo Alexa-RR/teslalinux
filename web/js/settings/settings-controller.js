@@ -141,6 +141,7 @@
       this.index = [
         ["quick.daynight", "overview", "Day and night", "dark light night day mode theme quick", car],
         ["quick.restart", "overview", "Restart Waze", "restart waze frozen stuck reload quick"],
+        ["quick.restartDevice", "overview", "Restart the device", "restart reboot device system pi power quick"],
         ["waze.interface", "waze", "Waze interface", "phone car mode screens big buttons android auto"],
         ["waze.keyboard", "waze", "Keyboard for typing", "keyboard type osk on-screen car keyboard", phone],
         ["waze.locale", "waze", "Language and region", "language units km miles region format locale"],
@@ -739,6 +740,8 @@
       const ra = UI.row({ id: "quick.restart", title: "Restart Waze", detail: "Back in about a minute" });
       UI.setControl(ra, UI.armed("Restart", "Tap again to restart", (b) => this._restartApp(ra, b)));
       quick.push(ra);
+      // the whole device too (the same row as Settings > Device's), for what restarting Waze does not fix
+      quick.push(this._restartDeviceRow(Boolean(c.sys && c.sys.rebootRequired), "quick.restartDevice"));
 
       this._pollTimer = global.setTimeout(() => this._pollOverview(token), 3000);
       return [this._overviewGlance(), this._overviewAttention(), UI.group("Quick controls", quick)];
@@ -2136,9 +2139,9 @@
     }
 
     /** the device restart (POST /api/systemUpdate {"action":"reboot"}), two taps */
-    _restartDeviceRow(needed) {
+    _restartDeviceRow(needed, id) {
       const r = UI.row({
-        id: "dev.restart",
+        id: id || "dev.restart",
         title: needed ? "Restart needed" : "Restart the device",
         detail: needed ? "New system files take effect after a restart. The page reconnects by itself." : "About half a minute. The page reconnects by itself.",
         chips: needed ? [UI.CHIP.plain("Waiting")] : null,
