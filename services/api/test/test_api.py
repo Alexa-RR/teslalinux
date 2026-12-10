@@ -672,7 +672,7 @@ class LogsSend(unittest.TestCase):
                 api.sentrylogs.send = real
             self.assertEqual(json.loads(body), {"ok": True, "message": "Sent", "code": "7F3A2C91"})
             self.assertEqual((got["dsn"], got["release"], got["data"]), ("https://abc123@o1.ingest.sentry.io/42", "v0.9.3", b"gz"))
-            self.assertEqual((got["tags"]["note"], got["tags"]["dist"]), ("no voice on the drive", "20261210-abc"))
+            self.assertEqual((got["tags"]["note"], got["tags"]["dist_version"]), ("no voice on the drive", "20261210-abc"))
             for bad in ({"note": 5}, {"other": 1}, []):
                 self.assertEqual(call("logsSend", "POST", json.dumps(bad), "application/json")[0], 500, bad)
         finally:

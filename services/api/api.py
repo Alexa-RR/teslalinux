@@ -1191,7 +1191,7 @@ def logs_send(req):
         if not ok or not name:
             return False, msg if not ok else "The logs were not saved.", None
         m = _manifest_fields()
-        tags = {"release_tag": m.get("release"), "dist": m.get("version"), "note": note,
+        tags = {"release_tag": m.get("release"), "dist_version": m.get("version"), "note": note,
                 "model": (_read("/proc/device-tree/model") or "").strip("\0 \n")}
         try:
             code = sentrylogs.send(dsn, os.path.join(LOGS_DIR, name), tags, release=m.get("release"))
@@ -2577,9 +2577,14 @@ class Handler(BaseHTTPRequestHandler):
         if ctype:
             self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        try:
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # the page went away before its answer (a reload, a cancelled long poll such as
+            # /api/gatesEvents): nobody to answer, and not an error of this service
+            self.close_connection = True
 
     def _json(self, obj):
         self._send(200, json.dumps(obj, indent="\t").encode(), "application/json")

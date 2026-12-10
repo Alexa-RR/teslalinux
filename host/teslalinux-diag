@@ -227,7 +227,7 @@ class Reporter:
         m = manifest()
         self.dsn = os.environ.get("TESLALINUX_SENTRY_DSN") or m.get("sentry_dsn", "")
         self.release = m.get("release")
-        self.tags = {"release_tag": m.get("release"), "dist": m.get("version"),
+        self.tags = {"release_tag": m.get("release"), "dist_version": m.get("version"),
                      "model": read("/proc/device-tree/model"), "device": os.uname().nodename}
         self.send = send
         self.now = now

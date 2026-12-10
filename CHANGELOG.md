@@ -15,6 +15,13 @@ version's.
 
 ## [Unreleased]
 
+### Fixed
+
+- A car page that went away while waiting for an answer (a reload, the gates' long poll) no longer
+  makes the settings service log an error (and report it, with Share diagnostics on).
+- Reports carry the release's package version again (Sentry kept the tag `dist` to itself; it is
+  `dist_version` now).
+
 ## [0.9.4] - 2026-12-10
 
 The map fills the car's browser window, without black bars.
