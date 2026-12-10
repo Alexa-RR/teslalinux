@@ -15,6 +15,41 @@ version's.
 
 ## [Unreleased]
 
+### The car link connects at home
+
+*Settings > Tesla.*
+
+- Parked at home, the device could not connect to the car over Bluetooth while it was on the home
+  Wi-Fi: the Wi-Fi stick's 2.4 GHz radio, right next to the Bluetooth antenna, keeps a new
+  Bluetooth connection from being established. The device now pauses that Wi-Fi for a few
+  seconds to connect to the car, then joins it again. The car's own Wi-Fi and the LTE stick
+  stay on.
+
+### Send logs to the developer
+
+*A button on the map.*
+
+- A bug button among the map's buttons sends the device's logs to the developer: Waze's own log,
+  the device's log since it started and the car link's state. The panel says what they contain
+  (where the car drove, the car's VIN) before anything is sent, and shows a code to tell the
+  developer afterwards. It shows only in releases that can send logs.
+
+### Restart the device from the Settings front page
+
+*Settings > Overview.*
+
+- Quick controls now have **Restart the device** next to Restart Waze (two taps, about half a
+  minute; the page reconnects by itself).
+
+### Platform
+
+- `teslalinux-carkey` pauses NetworkManager's connected 2.4 GHz Wi-Fi clients for one more
+  connection try after `le-connection-abort-by-local` (HCI 0x3e), at most every 5 minutes.
+- Send logs: `GET/POST /api/logsSend`, `services/api/sentrylogs.py` (one Sentry event with the
+  snapshot as its attachment, one envelope, standard library only; the event is tagged with the
+  code). The DSN comes from the dist's MANIFEST (`sentry_dsn=`, written by `pack-dist.sh` from the
+  release workflow's secret `SENTRY_DSN`) or `TESLALINUX_SENTRY_DSN`.
+
 ## [0.9.2] - 2026-12-10
 
 The car page shows clearly when a gate opened, or why it did not.

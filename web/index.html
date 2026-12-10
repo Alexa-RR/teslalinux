@@ -33,6 +33,8 @@
   <link rel="stylesheet" href="./js/gates/gates.css" />
   <script defer src="./js/gates/gates-controller.js"></script>
   <script defer src="./js/settings/settings-gates.js"></script>
+  <link rel="stylesheet" href="./js/logs/logs.css" />
+  <script defer src="./js/logs/logs-button.js"></script>
   <!-- teslalinux: a Teslalinux release ready to switch to (docs/SYSTEM-UPDATES.md) -->
   <script defer src="./js/core/update-notice.js"></script>
   <!-- teslalinux: the car's own link over Bluetooth (Settings > Tesla; docs/TESLA-LINK.md) -->
@@ -82,6 +84,10 @@
         <!-- teslalinux: PalGate gates (js/gates/gates-controller.js); shown once gates are linked and shown -->
         <button id="home-gates-button" class="home-control-button" type="button" title="Gates" aria-label="Gates" hidden>
           <span class="material-symbols-rounded home-control-icon" aria-hidden="true">garage</span>
+        </button>
+        <!-- teslalinux: Send logs to the developer (js/logs/logs-button.js); shown when the release can send them -->
+        <button id="home-logs-button" class="home-control-button" type="button" title="Send logs" aria-label="Send logs to the developer" hidden>
+          <span class="material-symbols-rounded home-control-icon" aria-hidden="true">bug_report</span>
         </button>
         <button id="home-update-button" class="home-control-button update" type="button" title="Open updater" hidden>
           <span class="material-symbols-rounded home-control-icon">download</span>

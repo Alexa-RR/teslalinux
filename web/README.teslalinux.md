@@ -57,7 +57,7 @@ Changes from upstream:
     kept).
   * **Overview**: a glance (the car on the hotspot, the internet, the car's position, Waze; each opens
     where it is explained), what needs the driver, and quick controls (where Waze's sound plays, day
-    and night, Restart Waze); refreshed every 3 s from `GET /api/status`.
+    and night, Restart Waze, Restart the device); refreshed every 3 s from `GET /api/status`.
   * **Waze**: the interface (Phone / Car), the keyboard (phone interface only; the car's keyboard is the
     default), language and time zone, the car's position (upstream's GPS switch), and in the car
     interface its look (panel style, day and night, panel size) and map (colours, text size, frame
@@ -282,6 +282,10 @@ Changes from upstream:
   cut to the code points U+E570 E57B E5C4 E5CC E5CD E89F EB95 EB96 EB98 EB99 EB9A EB9C EBA0-EBA4
   EBA6 EBA7 EBAA EBAB EBAC EFF5 F06E F0C6 with fontTools
   (`fonttools varLib.instancer` then `pyftsubset --flavor=woff2`).
+* `js/logs/logs-button.js`, `js/logs/logs.css` (new): Send logs, `#home-logs-button` in
+  `#home-controls` (hidden unless `GET /api/logsSend` says the release can send them). A panel says
+  what the logs hold; Send (`POST /api/logsSend`) saves a snapshot and sends it to the developer's
+  Sentry project, then the panel shows the code to tell the developer. Same looks as the gate card.
 * `js/gates/gates-controller.js`, `js/gates/gates.css`, `js/settings/settings-gates.js` (new):
   PalGate gates (`docs/GATES.md`). The gate button `#home-gates-button` in `index.html`'s
   `#home-controls` (hidden until gates are linked and shown; one gate shown: it opens it, more: a

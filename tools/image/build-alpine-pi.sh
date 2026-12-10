@@ -115,7 +115,7 @@ rm -f "$ROOT/etc/nginx/http.d/default.conf"
 # services, the renderer and its templates (the boot-time re-render reads them from /usr/share)
 install -d "$ROOT/usr/local/lib/teslalinux" "$ROOT/usr/local/bin" "$ROOT/usr/share/teslalinux/templates"
 install -m 0644 "$REPO/services/gps/gps.py" "$REPO/services/audio/audio.py" "$REPO/services/api/api.py" \
-	"$REPO/services/api/tlprops.py" "$REPO/services/gates/gates.py" "$REPO/services/gates/palgate.py" \
+	"$REPO/services/api/tlprops.py" "$REPO/services/api/sentrylogs.py" "$REPO/services/gates/gates.py" "$REPO/services/gates/palgate.py" \
 	"$REPO/services/gates/tlqr.py" "$ROOT/usr/local/lib/teslalinux/"
 install -m 0755 "$REPO/host/teslalinux-render" "$ROOT/usr/local/bin/teslalinux-render"
 cp -r "$REPO/host/phase1-pios/etc/." "$ROOT/usr/share/teslalinux/templates/"

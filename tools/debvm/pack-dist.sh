@@ -119,7 +119,7 @@ PAYLOAD=(
   host/teslalinux-network host/teslalinux-system-update host/teslalinux-uplink host/teslalinux-usb-quirks host/teslalinux-dexopt host/teslalinux-android-cacerts host/teslalinux-set-gpu-speed host/teslalinux-boottime host/teslalinux-logs host/teslalinux-clockguard
   host/teslalinux-release-update host/releaseupdate/relgithub.py host/releaseupdate/relsystem.py docs/SYSTEM-UPDATES.md
   host/teslalinux-app-log-watch.py
-  services/gps/gps.py services/audio/audio.py services/api/api.py services/api/tlprops.py
+  services/gps/gps.py services/audio/audio.py services/api/api.py services/api/tlprops.py services/api/sentrylogs.py
   services/gates/gates.py services/gates/palgate.py services/gates/tlqr.py docs/GATES.md
   services/carsync/carsync.py docs/TESLA-LINK.md
   services/grok/grok.py services/grok/mcp.py services/grok/accessjwt.py services/grok/waze.py services/grok/cfsetup.py services/grok/cfoauth.py
@@ -259,6 +259,13 @@ M="$D/MANIFEST"
   # what this dist's install.sh can do beyond install (host/teslalinux-release-update asks before it
   # uses one): prepare = the release made ready while the app keeps running, then a short switch
   echo "installer_features=prepare"
+  # where the car page's Send logs goes (services/api/sentrylogs.py): the developer's Sentry
+  # project, from the release workflow's secret SENTRY_DSN; empty = no sending (local builds)
+  if [[ "${TESLALINUX_SENTRY_DSN:-}" =~ ^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+$ ]]; then
+    echo "sentry_dsn=$TESLALINUX_SENTRY_DSN"
+  else
+    echo "sentry_dsn="
+  fi
   echo "arch=$ARCH"
   echo "prefix=$PREFIX"
   echo "tarball=$TARBALL"

@@ -629,6 +629,48 @@ class SavedLogs(unittest.TestCase):
             self.assertEqual(self.post(bad)[0], 500, bad)
 
 
+class LogsSend(unittest.TestCase):
+    """/api/logsSend: available only with a DSN; a new snapshot handed to sentrylogs.send"""
+
+    def test_send(self):
+        os.environ.pop("TESLALINUX_SENTRY_DSN", None)
+        manifest = os.environ["TESLALINUX_DIST_MANIFEST"]
+        saved = open(manifest).read() if os.path.exists(manifest) else None
+        try:
+            with open(manifest, "w") as f:
+                f.write("format=1\nversion=20261210-abc\nrelease=v0.9.3\nsentry_dsn=\n")
+            self.assertEqual(json.loads(call("logsSend")[2]), {"available": False})
+            code, _, body = call("logsSend", "POST", "{}", "application/json")
+            self.assertEqual((code, json.loads(body)["ok"]), (200, False))
+            with open(manifest, "w") as f:
+                f.write("format=1\nversion=20261210-abc\nrelease=v0.9.3\nsentry_dsn=https://abc123@o1.ingest.sentry.io/42\n")
+            self.assertEqual(json.loads(call("logsSend")[2]), {"available": True})
+            got = {}
+
+            def fake_send(dsn, path, tags, message=None, release=None, **_):
+                got.update(dsn=dsn, path=path, tags=tags, release=release, data=open(path, "rb").read())
+                return "7F3A2C91"
+            real = api.sentrylogs.send
+            api.sentrylogs.send = fake_send
+            try:
+                code, _, body = call("logsSend", "POST", json.dumps({"note": "no  voice\n on the drive"}), "application/json")
+            finally:
+                api.sentrylogs.send = real
+            self.assertEqual(json.loads(body), {"ok": True, "message": "Sent", "code": "7F3A2C91"})
+            self.assertEqual((got["dsn"], got["release"], got["data"]), ("https://abc123@o1.ingest.sentry.io/42", "v0.9.3", b"gz"))
+            self.assertEqual((got["tags"]["note"], got["tags"]["dist"]), ("no voice on the drive", "20261210-abc"))
+            for bad in ({"note": 5}, {"other": 1}, []):
+                self.assertEqual(call("logsSend", "POST", json.dumps(bad), "application/json")[0], 500, bad)
+        finally:
+            if saved is None:
+                os.remove(manifest)
+            else:
+                with open(manifest, "w") as f:
+                    f.write(saved)
+            for n in os.listdir(LOGS_DIR):
+                os.remove(os.path.join(LOGS_DIR, n))
+
+
 class CarLink(unittest.TestCase):
     """/api/carLink: teslalinux-carkey's state and requests, and the follow settings"""
 

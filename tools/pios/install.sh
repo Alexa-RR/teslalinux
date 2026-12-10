@@ -699,7 +699,7 @@ step_files() {
   put_file "$P/host/teslalinux-android-cacerts" /usr/local/bin/teslalinux-android-cacerts 0755
   put_str /etc/ca-certificates/update.d/teslalinux-android-cacerts 0755 '#!/bin/sh\n# teslalinux: the system CAs as /etc/ssl/certs/android for the apps (teslalinux-android-cacerts)\nexec /usr/local/bin/teslalinux-android-cacerts >/dev/null\n'
   /usr/local/bin/teslalinux-android-cacerts || warn "the apps' CA store was not written (teslalinux-android-cacerts)"
-  install -m 0644 "$P/services/gps/gps.py" "$P/services/audio/audio.py" "$P/services/api/api.py" "$P/services/api/tlprops.py" "$LIB/"
+  install -m 0644 "$P/services/gps/gps.py" "$P/services/audio/audio.py" "$P/services/api/api.py" "$P/services/api/tlprops.py" "$P/services/api/sentrylogs.py" "$LIB/"
   # PalGate gates (docs/GATES.md); the linked account lives in $STATE_DIR/gates, the service user's alone
   install -m 0644 "$P/services/gates/gates.py" "$P/services/gates/palgate.py" "$P/services/gates/tlqr.py" "$LIB/"
   install -d -m 0700 -o tesla -g tesla "$STATE_DIR/gates"

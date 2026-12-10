@@ -129,6 +129,9 @@ Saved logs (host/teslalinux-logs), new routes only:
 * POST /api/logs          JSON {"action": "save", "reason"?} | {"action": "delete", "name"}: the root
                           helper (one sudoers rule); {ok, message, name (the new one), logs}
 * GET  /api/logsFile?name=NAME   one snapshot (tar.gz) as a download; 404 for any other name
+* GET  /api/logsSend      {"available": the release can send logs (a Sentry DSN in its MANIFEST)}
+* POST /api/logsSend      JSON {"note"?: text}: a new snapshot, sent to the developer's Sentry project
+                          (services/api/sentrylogs.py): {ok, message, code (for the developer)}
 
 The car's own link (docs/TESLA-LINK.md), new routes only:
 * GET  /api/carLink       {"running": teslalinux-carkey answers, "car": its state (the VIN, "link":
@@ -163,6 +166,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import sentrylogs
 import tlprops as tp
 
 PORT = int(os.environ.get("TESLALINUX_API_PORT", "8081"))
@@ -285,10 +289,10 @@ DISPLAY_FIELDS = (("width", tp.VD_WIDTH), ("height", tp.VD_HEIGHT), ("density", 
 REAR_DISPLAY_FIELDS = ("isRearDisplayEnabled", "isRearDisplayPrioritised")
 ROUTES_GET = {"configuration", "displayState", "deviceInfo", "health", "openUpdater", "certificate", "appState",
               "appUpdate", "locale", "keyboard", "appInterface", "status", "network", "systemUpdate", "wifiScan",
-              "gpuSpeed", "audioOutput", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsFile"}
+              "gpuSpeed", "audioOutput", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsFile", "logsSend"}
 ROUTES_POST = set(TEXT_ROUTES) | {"displayState", "appRestart", "appUpdateSettings", "appUpdateCheck", "appUpdateUpload",
                                   "locale", "keyboard", "appInterface", "network", "systemUpdate", "gpuSpeed",
-                                  "audioOutput", "audioTest", "carLink", "releaseUpdate", "wifiConnect", "logs"}
+                                  "audioOutput", "audioTest", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsSend"}
 
 
 def props():
@@ -1099,6 +1103,56 @@ def logs_action(req):
         name = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else None
         return True, "Saved", name if name and LOG_NAME_RE.match(name) else None
     return True, "Deleted", None
+
+
+def _manifest_fields():
+    out = {}
+    for line in (_read(DIST_MANIFEST) or "").splitlines():
+        k, sep, v = line.partition("=")
+        if sep and not k.startswith("#"):
+            out[k.strip()] = v.strip()
+    return out
+
+
+def sentry_dsn():
+    """where Send logs goes: TESLALINUX_SENTRY_DSN, else the release's (MANIFEST sentry_dsn=)"""
+    return os.environ.get("TESLALINUX_SENTRY_DSN") or _manifest_fields().get("sentry_dsn", "")
+
+
+def logs_send_state():
+    """GET /api/logsSend"""
+    return {"available": sentrylogs.parse_dsn(sentry_dsn()) is not None}
+
+
+_send_lock = threading.Lock()
+
+
+def logs_send(req):
+    """POST /api/logsSend {"note"?}: a new snapshot sent to the developer's Sentry project.
+    (ok, message, code or None); None for a bad request."""
+    if not isinstance(req, dict) or set(req) - {"note"} or not isinstance(req.get("note", ""), str):
+        return None
+    dsn = sentry_dsn()
+    if not sentrylogs.parse_dsn(dsn):
+        return False, "Sending logs is not set up in this release.", None
+    if not _send_lock.acquire(blocking=False):
+        return False, "Already sending.", None
+    try:
+        note = " ".join(req.get("note", "").split())[:200]
+        ok, msg, name = logs_action({"action": "save", "reason": ("sent: " + note) if note else "sent to the developer"})
+        if not ok or not name:
+            return False, msg if not ok else "The logs were not saved.", None
+        m = _manifest_fields()
+        tags = {"release_tag": m.get("release"), "dist": m.get("version"), "note": note,
+                "model": (_read("/proc/device-tree/model") or "").strip("\0 \n")}
+        try:
+            code = sentrylogs.send(dsn, os.path.join(LOGS_DIR, name), tags, release=m.get("release"))
+        except sentrylogs.SendError as e:
+            return False, str(e), None
+        print("teslalinux-api: logs %s sent, code %s" % (name, code), flush=True)
+        return True, "Sent", code
+    finally:
+        _send_lock.release()
 
 
 def set_gpu_speed(speed):
@@ -2554,6 +2608,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(release_update_state())
         if route == "logs":
             return self._json(saved_logs())
+        if route == "logsSend":
+            return self._json(logs_send_state())
         if route == "logsFile":
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
             name = (q.get("name") or [""])[0]
@@ -2736,6 +2792,15 @@ class Handler(BaseHTTPRequestHandler):
             if res is None:
                 return self._error()
             return self._json({"ok": res[0], "message": res[1], "name": res[2], "logs": saved_logs()})
+        if route == "logsSend":
+            try:
+                req = json.loads(body.decode("utf-8") or "null")
+            except (ValueError, UnicodeDecodeError):
+                return self._error()
+            res = logs_send(req)
+            if res is None:
+                return self._error()
+            return self._json({"ok": res[0], "message": res[1], "code": res[2]})
         if route == "releaseUpdate":
             try:
                 req = json.loads(body.decode("utf-8") or "null")

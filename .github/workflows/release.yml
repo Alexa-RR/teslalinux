@@ -113,6 +113,8 @@ jobs:
       - name: Pack (tools/debvm/pack-dist.sh)
         env:
           HOME: /github/home
+          # the car page's Send logs: the developer's Sentry project (empty without the secret)
+          TESLALINUX_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           # install.sh downloads from the repository it was released from

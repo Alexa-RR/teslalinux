@@ -1,0 +1,164 @@
+/* teslalinux: the map's Send logs button and its panel (js/logs/logs-button.js). The panel follows
+   the gate card's looks (js/gates/gates.css): a dark rounded card by default, frosted light or dark
+   with the Graphite look by day or night. */
+
+#home-logs-button {
+  order: 2;
+}
+
+.logs-panel {
+  --lg-surface: #1e2125;
+  --lg-raised: #2b2f34;
+  --lg-ink: #f1f3f4;
+  --lg-ink-2: #aeb3b9;
+  --lg-line: rgba(255, 255, 255, 0.08);
+  --lg-blue: #8ab4f8;
+  --lg-on-blue: #0b1b33;
+  --lg-green: #3cc47a;
+  --lg-red: #f0675d;
+  --lg-lift: 0 6px 24px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --lg-radius: 28px;
+  --lg-blur: none;
+  position: fixed;
+  z-index: 1002;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, calc(100% - 48px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+  border-radius: var(--lg-radius);
+  background: var(--lg-surface);
+  color: var(--lg-ink);
+  box-shadow: var(--lg-lift);
+  -webkit-backdrop-filter: var(--lg-blur);
+  backdrop-filter: var(--lg-blur);
+  font-family: "Roboto", Arial, sans-serif;
+}
+
+.logs-panel.graphite {
+  --lg-surface: rgba(250, 250, 251, 0.94);
+  --lg-raised: rgba(20, 20, 30, 0.06);
+  --lg-ink: #1d1d1f;
+  --lg-ink-2: #5c5e63;
+  --lg-line: rgba(0, 0, 0, 0.085);
+  --lg-blue: #2d61e6;
+  --lg-on-blue: #fff;
+  --lg-green: #1f9d55;
+  --lg-red: #d93b30;
+  --lg-lift: 0 0 0 1px rgba(16, 18, 24, 0.09), 0 1px 3px rgba(16, 18, 24, 0.1), 0 8px 24px rgba(16, 18, 24, 0.14);
+  --lg-radius: 20px;
+  --lg-blur: blur(24px) saturate(1.2);
+  font-family: "Inter Car", "Roboto", Arial, sans-serif;
+}
+
+.logs-panel.graphite.night {
+  --lg-surface: rgba(38, 38, 40, 0.92);
+  --lg-raised: rgba(255, 255, 255, 0.07);
+  --lg-ink: #f3f3f4;
+  --lg-ink-2: #b0b2b7;
+  --lg-line: rgba(255, 255, 255, 0.085);
+  --lg-blue: #7aa0ff;
+  --lg-on-blue: #0b1b33;
+  --lg-green: #3cc47a;
+  --lg-red: #f0675d;
+  --lg-lift: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+
+.logs-panel[hidden] {
+  display: none;
+}
+
+.logs-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.logs-head .material-symbols-rounded {
+  font-size: 32px;
+  color: var(--lg-blue);
+}
+
+.logs-panel.is-ok .logs-head .material-symbols-rounded {
+  color: var(--lg-green);
+}
+
+.logs-panel.is-err .logs-head .material-symbols-rounded {
+  color: var(--lg-red);
+}
+
+.logs-text {
+  font-size: 18px;
+  line-height: 1.4;
+  color: var(--lg-ink-2);
+}
+
+/* the code the tester tells the developer: large, in groups of four */
+.logs-code {
+  align-self: center;
+  padding: 10px 20px;
+  border-radius: 14px;
+  background: var(--lg-raised);
+  font: 700 36px/1.1 "Roboto Mono", ui-monospace, Menlo, monospace;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.logs-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.logs-btn {
+  min-width: 120px;
+  min-height: 56px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lg-raised);
+  color: var(--lg-ink);
+  font: inherit;
+  font-size: 19px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.logs-btn.primary {
+  background: var(--lg-blue);
+  color: var(--lg-on-blue);
+}
+
+.logs-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.logs-spin {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 999px;
+  border: 3px solid var(--lg-line);
+  border-top-color: var(--lg-blue);
+  animation: logs-turn 0.8s linear infinite;
+}
+
+@keyframes logs-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logs-spin {
+    animation-duration: 2.4s;
+  }
+}

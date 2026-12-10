@@ -157,7 +157,7 @@ guest_install() {
   cp -r "$REPO/host/phase1-pios/etc/." /usr/share/teslalinux/templates/
   install -m 0755 "$REPO/host/teslalinux-render" /usr/local/bin/teslalinux-render
   install -m 0644 "$REPO/services/gps/gps.py" "$REPO/services/audio/audio.py" "$REPO/services/api/api.py" \
-    "$REPO/services/api/tlprops.py" $LIB/
+    "$REPO/services/api/tlprops.py" "$REPO/services/api/sentrylogs.py" $LIB/
   install -m 0644 "$REPO/services/gates/gates.py" "$REPO/services/gates/palgate.py" "$REPO/services/gates/tlqr.py" $LIB/
   install -d -m 0700 -o tesla -g tesla /var/lib/teslalinux/gates
   install -d $LIB/apps
