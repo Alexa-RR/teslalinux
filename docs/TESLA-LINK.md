@@ -60,6 +60,13 @@ matched too.
 
 ## Limits
 
+- **The device's own Wi-Fi on 2.4 GHz** (Backup Wi-Fi, a USB stick next to the board) keeps the
+  link from being established: seen on the car's CM4 parked at home, where it joined the home
+  network on 2.4 GHz (with that Wi-Fi off, 2 connections of 3 went through; with it on, none). An
+  established link holds with it on. So when a connection fails that way, carkey pauses that
+  Wi-Fi for one more try and connects it again right after (at most once every 5 minutes;
+  `services/carkey/wifipause.go`). The car's hotspot and the LTE stick are never touched. A short
+  USB extension cable that moves the stick away from the board helps too.
 - **Connection slots:** a Tesla takes a few Bluetooth LE connections at once (phone keys among
   them). This device holds one for as long as the car answers.
 - **A sleeping car** does not answer the infotainment session: the link says so and tries again.

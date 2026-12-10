@@ -135,6 +135,7 @@ type daemon struct {
 	reconf  chan struct{}    // the VIN or key changed
 	pairNow chan struct{}    // a pair request went out: retry the session soon
 	clock   carClock         // the system clock from the car's (the session's goroutine only)
+	wifi    wifiPause        // the 2.4 GHz Wi-Fi paused to connect (run's goroutine only)
 }
 
 func (d *daemon) set(link, msg string) {
@@ -373,10 +374,22 @@ func (d *daemon) run(ctx context.Context) {
 		addr, _ := os.ReadFile(addrPath())
 		conn, err := DialBluez(dctx, vin, strings.TrimSpace(string(addr)))
 		cancel()
+		// the device's own 2.4 GHz Wi-Fi keeps the link from being established (wifipause.go):
+		// paused for one more try, back once the car's link is up or the try failed
+		var paused []string
+		if connectAborted(err) {
+			if paused = d.wifi.pause(ctx); len(paused) > 0 {
+				d.set("searching", "Connecting to the car with the Wi-Fi paused")
+				dctx, cancel := context.WithTimeout(ctx, scanTimeout+connectTimeout+resolveTimeout)
+				conn, err = DialBluez(dctx, vin, strings.TrimSpace(string(addr)))
+				cancel()
+			}
+		}
 		if err == nil && conn.Addr != "" && conn.Addr != strings.TrimSpace(string(addr)) {
 			_ = os.WriteFile(addrPath(), []byte(conn.Addr+"\n"), 0o600)
 		}
 		if err != nil {
+			d.wifi.resume(paused)
 			d.set("searching", "The car was not reached over Bluetooth: "+err.Error())
 			d.wait(ctx, backoff)
 			backoff = min(backoff*2, time.Minute)
@@ -386,6 +399,7 @@ func (d *daemon) run(ctx context.Context) {
 		if err == nil {
 			err = car.Connect(ctx)
 		}
+		d.wifi.resume(paused)
 		if err != nil {
 			conn.Close()
 			d.set("error", "The car's link did not start: "+err.Error())
