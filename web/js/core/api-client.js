@@ -144,6 +144,11 @@
       return this._postJsonResult(this.apiBaseUrl + "/network", request);
     }
 
+    // teslalinux: where a phone on the hotspot opens these settings (phone.html): {url, ssid, qr}
+    fetchPhoneLink() {
+      return this._fetchJson(this.apiBaseUrl + "/phoneLink");
+    }
+
     // teslalinux: the networks the backup Wi-Fi card sees (a scan takes a few seconds)
     scanWifi() {
       return this._fetchJson(this.apiBaseUrl + "/wifiScan");

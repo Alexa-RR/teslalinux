@@ -259,6 +259,28 @@ class Upstream(unittest.TestCase):
         self.assertEqual(call("certificate", "POST", "x")[0], 404)  # no write route
         self.assertEqual(call("tls/csr")[0], 404)  # the per-device CSR route is gone
 
+    def test_phone_link(self):
+        sys.path.insert(0, os.path.join(REPO, "services", "gates"))  # tlqr.py, installed next to api.py on a device
+        st = json.loads(call("phoneLink")[2])
+        self.assertEqual(st["url"], "https://car.alexahub.dev/phone.html")
+        self.assertEqual(st["ssid"], "Teslalinux")
+        self.assertTrue(st["qr"].startswith("<svg"))
+        self.assertIsNone(st["wifiQr"])  # no client address (nginx sets X-Real-IP): not shown to be on the hotspot
+        self.assertNotIn("changeit", json.dumps(st))  # never the hotspot password as text
+        self.assertEqual(call("phoneLink", "POST", "x")[0], 404)  # read only
+        # the hotspot's own Wi-Fi code only for a client on the hotspot (AP_SUBNET 172.16.0)
+        for ip, shown in (("172.16.0.77", True), ("192.168.1.20", False), ("172.16.01.5", False)):
+            req = urllib.request.Request(BASE + "phoneLink", headers={"X-Real-IP": ip})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                st = json.loads(r.read())
+            self.assertEqual(st["wifiQr"] is not None, shown, ip)
+            self.assertNotIn("changeit", json.dumps(st))
+        sys.path.insert(0, os.path.join(REPO, "services", "gates"))
+        import tlqr
+        self.assertEqual(api.wifi_qr_text("Car;1", 'p"w:x,y\\z'), 'WIFI:T:WPA;S:Car\\;1;P:p\\"w\\:x\\,y\\\\z;;')
+        self.assertEqual(api.wifi_qr_text("Open", ""), "WIFI:T:nopass;S:Open;;")
+        self.assertEqual(api.phone_link_state("172.16.0.9")["wifiQr"], tlqr.svg("WIFI:T:WPA;S:Teslalinux;P:changeit;;", module=6))
+
     def test_updater_absent(self):
         self.assertEqual(call("openUpdater")[0], 501)
 

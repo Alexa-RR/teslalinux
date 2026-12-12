@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <!-- teslalinux: Settings on a phone that joins the hotspot (js/phone/phone-app.js, README.teslalinux.md).
+       Only the settings: no display, touch, position, sound, keyboard or car interface of the car's page,
+       so a phone opening it never takes the car's picture, size or position. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Teslalinux</title>
+  <meta name="theme-color" content="#e6e7ea" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#1e1e20" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Teslalinux" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./assets/teslalinux-logo.png" />
+  <link rel="apple-touch-icon" href="./assets/teslalinux-logo.png" />
+
+  <link rel="stylesheet" href="./css/app.css" />
+  <link rel="stylesheet" href="./css/settings.css" />
+  <link rel="stylesheet" href="./js/gates/gates.css" />
+
+  <script defer src="./js/core/shared.js"></script>
+  <script defer src="./js/core/api-client.js"></script>
+  <script defer src="./js/settings/settings-ui.js"></script>
+  <script defer src="./js/gates/gates-controller.js"></script>
+  <script defer src="./js/settings/settings-gates.js"></script>
+  <script defer src="./js/settings/settings-tesla.js"></script>
+  <script defer src="./js/settings/settings-grok.js"></script>
+  <script defer src="./js/settings/settings-controller.js"></script>
+  <script defer src="./js/phone/phone-app.js"></script>
+</head>
+<body class="tl-phone">
+  <div id="connectivity-banner" hidden role="status" aria-live="polite">
+    <span class="material-symbols-rounded connectivity-banner-icon">wifi_off</span>
+    <span id="connectivity-banner-text">
+      Not connected to Teslalinux. Join its Wi-Fi hotspot; this page comes back by itself.
+    </span>
+  </div>
+
+  <section id="page-settings" hidden>
+    <div class="st-app" id="settings-app" data-view="list">
+      <header class="bar">
+        <button class="bar-back" id="settings-back" type="button"><span class="icon flip" aria-hidden="true">chevron_left</span><span>Settings</span></button>
+        <h1 class="bar-title" id="settings-title">Settings</h1>
+        <div class="bar-end">
+          <span class="bar-state" id="settings-bar-state" role="status"><span class="spin"></span><span id="settings-bar-state-text">Waze is restarting</span></span>
+          <label class="search" id="settings-search"><span class="icon" aria-hidden="true">search</span><input id="settings-search-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search settings" aria-label="Search settings" /><button class="search-clear" id="settings-search-clear" type="button" aria-label="Clear"><span class="icon" aria-hidden="true">close</span></button></label>
+        </div>
+        <div class="busyline" id="settings-busyline"></div>
+      </header>
+      <nav class="rail" id="settings-sidebar" aria-label="Settings sections"></nav>
+      <main class="pane" id="settings-pane"><div class="content" id="settings-content"></div></main>
+    </div>
+  </section>
+</body>
+</html>

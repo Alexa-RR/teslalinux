@@ -114,6 +114,24 @@ Changes from upstream:
   `index.html`, `js/settings/settings-controller.js`, `js/shell/shell-controller.js` and the audio
   media session title (`js/audio/audioplayback.js`). The Settings "Release type" note no longer points
   at beta.teslaandroid.com. The `persist.tesla-android.*` configuration keys are protocol and stay.
+* **Settings on your phone** (`phone.html`, `js/phone/phone-app.js`, `manifest.json`, all new): the settings
+  page alone, for a phone on the hotspot. It loads the settings scripts and nothing of the car page (no
+  display, touch, position, sound, speech, keyboard or car interface), so a phone never resizes the car's
+  picture or sends Waze its own position. `SettingsController` takes `phone: true`: it leaves out what
+  the car's page keeps or reaches itself (`PHONE_ABSENT` in `settings-controller.js`: the car interface's
+  look and day and night, typing while driving, Waze's own settings, voice search, the screen emulator,
+  the phone link), shows the picture's format, resolution and window size read-only (the car's browser
+  decodes and sizes it; quality, refresh rate and graphics speed stay), keeps the car interface's map
+  frame rate, and says on the car's position and browser sound rows that the car's page follows when it
+  next opens. A banner while the device does not answer; the page reloads when it does again. On the car's
+  screen, Settings > Connections > Your phone opens a sheet with two QR codes from `GET /api/phoneLink`:
+  the hotspot's Wi-Fi code (only to a client on the hotspot: nginx's `X-Real-IP` in `AP_SUBNET`) and the
+  page's address. `manifest.json` and the Apple meta tags make it a home-screen app (standalone). The phone
+  page's CSS (`.tl-phone` in `css/settings.css`) keeps the notch and home bar clear (safe areas), shows
+  Back only from a section to the list, and on foldables follows the Viewport Segments API: book posture
+  or a dual-screen phone puts the list on the first screen and the section on the second with nothing on
+  the hinge, sheets on the second screen; tabletop posture opens sheets below the fold. Narrow cover
+  screens (344 px) use the phone layout, unfolded inner screens (690 to 880 px) the car's two-pane one.
 * Pages: two, the map (`#home-shell`) and Settings (`#page-settings`); `js/shell/shell-controller.js`
   `showMap()` / `showSettings()` switch them (the display pauses while Settings shows). Removed:
   upstream's About, Release Notes and Donations pages, the app bar and the bottom bar between them,

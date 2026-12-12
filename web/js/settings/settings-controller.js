@@ -10,6 +10,18 @@
   const APP_WORDS = { active: "Running", activating: "Starting", restarting: "Restarting", inactive: "Stopped", failed: "Stopped after an error" };
   const appWord = (s) => APP_WORDS[s] || "Unknown";
 
+  // Settings on a phone (phone.html) leaves these out: the car interface's look and its day and night
+  // are kept by the car's browser (js/carapp), typing while driving and Waze's own settings go through
+  // the car page's car-app channel, voice search is the car browser's own, the screen emulator is the
+  // browser's, and the phone link is what brought the phone here
+  const PHONE_ABSENT = new Set([
+    "quick.daynight", "waze.style", "waze.daynight", "waze.panelsize", "waze.speedometer", "waze.speedometerpos",
+    "waze.mapcolours", "waze.mapsize", "waze.sharpness", "waze.typing", "waze.appsettings",
+    "sound.voicebutton", "sound.voicelang", "sound.mictest", "dev.emulate", "net.phone",
+  ]);
+  // a setting the car's page reads when it opens (the position it sends, its browser's sound), changed on a phone
+  const CAR_PAGE_FOLLOWS = "The car's screen follows the next time its page opens";
+
   class SettingsController {
     constructor(options) {
       this.apiClient = options.apiClient;
@@ -20,6 +32,9 @@
       this.onSystemConfigurationChanged = options.onSystemConfigurationChanged;
       // teslalinux: the page's only way out: "Map" goes back to the display
       this.onClose = options.onClose || null;
+      // teslalinux: Settings on a phone (phone.html, js/phone/phone-app.js): no display, position, sound
+      // or car interface of its own; what only the car's page keeps or decides is left out or read-only
+      this.phone = Boolean(options.phone);
 
       this.sidebar = options.sidebar;
       this.content = options.content;
@@ -175,6 +190,7 @@
         ["net.apn", "connections", "APN", "apn lte operator mobile carrier sim"],
         ["net.roaming", "connections", "Data roaming", "roaming abroad", () => this._lteManaged],
         ["net.mobiledata", "connections", "Mobile data", "mobile data lte off", () => this._lteManaged],
+        ["net.phone", "connections", "Settings on your phone", "phone mobile iphone android remote companion app qr code home screen"],
         ["net.backup", "connections", "Backup Wi-Fi", "backup wifi second card garage underground failover"],
         ["net.prefer", "connections", "When to use backup Wi-Fi", "prefer wifi lte save data"],
         ["net.add", "connections", "Add a Wi-Fi network", "add wifi network scan join home phone hotspot"],
@@ -215,6 +231,8 @@
       if (TAHtml.SettingsTesla) TAHtml.SettingsTesla.install(this);
       // teslalinux: Grok remote control (js/settings/settings-grok.js, docs/GROK.md)
       if (TAHtml.SettingsGrok) TAHtml.SettingsGrok.install(this);
+      // on a phone: no rows of what the car's page keeps or reaches through its own channels
+      if (this.phone) this.index = this.index.filter((e) => !PHONE_ABSENT.has(e[0]));
 
       this.activeSectionId = "overview";
       this._pollTimer = null;
@@ -917,10 +935,83 @@
         if (gpu.pendingRestart) UI.status(gr).info("Applies when the device starts again");
         smooth.push(gr);
       }
+      if (this.phone) {
+        // the car's page decodes the picture and gives it its size: a format or size changed here would
+        // reach a page still drawing the old one, so a phone shows them; quality and refresh rate are the
+        // device's alone
+        const fmtName = { 0: "Motion JPEG", 1: "H.264", 2: "H.264 (older cars)" }[ds.renderer] || "Unknown";
+        const resName = ds.resolutionPreset === constants.NATIVE_RESOLUTION_PRESET ? "Native" : utils.resolutionPresetName(ds.resolutionPreset);
+        const fixed = [
+          UI.row({ id: "display.renderer", title: "Picture format", control: UI.value(fmtName) }),
+          UI.row({ id: "display.resolution", title: "Resolution", control: UI.value(resName) }),
+          qr,
+          UI.row({ id: "display.responsive", title: "Follow the window size", control: UI.value(ds.isResponsive === 1 ? "On" : "Off") }),
+        ];
+        return [
+          UI.group("Picture", fixed, "The format, resolution and window size are changed on the car's screen: its browser decodes the picture and gives it its size."),
+          UI.group("Smoothness", smooth),
+        ];
+      }
       return [UI.group("Picture", [rr, sr, qr, ar]), UI.group("Smoothness", smooth)];
     }
 
     // ------------------------------------------------------------------ Connections
+
+    /**
+     * Settings on a phone (phone.html): a phone joins the hotspot, then opens them at the address
+     * GET /api/phoneLink gives. The sheet shows both as QR codes for the phone's camera: the hotspot's
+     * Wi-Fi code (it holds the password, so the device gives it only to a screen on the hotspot) and
+     * the page's address. Without a code, the same steps in words.
+     */
+    _phoneLinkRow() {
+      const r = UI.row({
+        id: "net.phone",
+        title: "Settings on your phone",
+        detail: "From a phone connected to the hotspot",
+        more: [
+          "The same settings as here, on your phone, for example before you drive. They work while the phone is connected to this device's hotspot, so in or near the car while the device is on.",
+          "Left out on the phone: what this screen keeps for itself (the car interface's look, voice search), and the picture's format and size, which follow the car's screen.",
+        ],
+      });
+      UI.setControl(r, UI.button("Show codes", () => this._phoneLinkSheet(r), null, "smartphone"));
+      return r;
+    }
+
+    async _phoneLinkSheet(r) {
+      let link;
+      try {
+        link = await this.apiClient.fetchPhoneLink();
+      } catch (_e) {
+        UI.status(r).err("The device did not answer.", () => this._phoneLinkSheet(r));
+        return;
+      }
+      UI.status(r).clear();
+      const ssid = h("b", null, h("bdi", null, link.ssid || "of this device"));
+      const url = h("b", { class: "phone-link-url" }, h("bdi", null, link.url));
+      const step = (n, title, svg, label, text) => {
+        const code = svg ? h("div", { class: "phone-link-qr", role: "img", "aria-label": label }) : null;
+        if (code) code.innerHTML = svg;
+        return h("li", { class: "phone-link-step" }, h("span", { class: "phone-link-n", "aria-hidden": "true" }, String(n)),
+          h("div", { class: "phone-link-text" }, h("div", { class: "phone-link-title" }, title), h("p", null, text)), code);
+      };
+      UI.openSheet({
+        title: "Settings on your phone",
+        body: [
+          h(
+            "ol",
+            { class: "phone-link" },
+            step(1, "Join the hotspot", link.wifiQr, "Wi-Fi code of " + (link.ssid || "the hotspot"),
+              link.wifiQr ? ["Point the phone's camera at this code and join ", ssid, ". Or choose it in the phone's Wi-Fi list and type the hotspot password."]
+                : ["In the phone's Wi-Fi list, choose ", ssid, " and type the hotspot password."]),
+            step(2, "Open the settings", link.qr, "QR code of " + link.url,
+              [link.qr ? "Then point the camera at this code, or open " : "Then open ", url, "."]),
+            step(3, "Keep it at hand", null, null,
+              "Add it to the home screen: Share, then Add to Home Screen on an iPhone; the browser's menu, then Add to Home screen on Android."),
+          ),
+          h("p", { class: "phone-link-fine" }, "The page does not open? While the hotspot has no internet, a phone may keep using its mobile data: when it asks, choose to stay connected to this Wi-Fi, or turn its mobile data off for a moment."),
+        ],
+      });
+    }
 
     /** teslalinux-uplink's view of the LTE stick (HiLink web API or ModemManager), when there is one */
     _modem(st) {
@@ -1178,6 +1269,8 @@
         hotRows.push(ch);
       }
       out.push(UI.group("Hotspot", hotRows));
+      // these settings on a phone that joins the hotspot (phone.html); not offered on the phone itself
+      if (!this.phone) out.push(UI.group("Your phone", [this._phoneLinkRow()]));
 
       // --- what the car may reach without internet (upstream's offline mode), also in the draft
       if (conf) {
@@ -2251,7 +2344,7 @@
           ),
         ]),
       );
-      out.push(this._debugGroup());
+      if (!this.phone) out.push(this._debugGroup());
 
       // what Teslalinux is, its licence (web/ is Tesla Android's frontend, GPL-3.0) and where its source is
       const version = this._teslalinuxVersion(st).short;
@@ -2518,6 +2611,7 @@
         const gr = UI.row({
           id: "waze.gps",
           title: "Car's position",
+          detail: this.phone ? CAR_PAGE_FOLLOWS : null,
           more: [
             "The car's browser sends its position to this device, which stands in for a GPS receiver for Waze. It never leaves the car.",
             "On Tesla software 2024.14 and newer, sharing the browser's position has crashed the car's browser for some drivers. If that happens, turn this off.",
@@ -2528,7 +2622,7 @@
               UI.save(gr, async () => {
                 await api.setGpsState(on ? 1 : 0);
                 await this._handleSystemConfigurationChanged();
-                this.gpsController.setEnabled(on);
+                if (this.gpsController) this.gpsController.setEnabled(on);
               }, on ? "On: Waze gets the car's position" : "Off: Waze has no position"),
             "Car's position",
           ),
@@ -2668,27 +2762,7 @@
             { label: "Map text size" },
           ),
         });
-        const pacingSaved = ["auto", "app", "full"].includes(iface.mapPacing) ? iface.mapPacing : "auto";
-        const support = iface.mapPacingSupport;
-        const pc = UI.row({
-          id: "waze.pacing",
-          title: "Map frame rate",
-          chips: [UI.CHIP.restart()],
-          stack: true,
-          detail: "Automatic is smooth while the map moves and lets the Pi rest while it is still; Full works the Pi hardest",
-          after: this._versionNote(support, "Waze keeps its own rate."),
-          control: UI.segmented(
-            [
-              { value: "auto", label: "Automatic", caption: "60 while moving, default" },
-              { value: "app", label: "Waze's own", caption: "30 per second" },
-              { value: "full", label: "Full", caption: "up to 60 per second" },
-            ],
-            this._staged("pacing", pacingSaved),
-            (v) => this._stage(pc, "pacing", "Map frame rate", pacingSaved, v, () => api.setMapPacing(v)),
-            { label: "Map frame rate" },
-          ),
-        });
-        this._markStaged(pc, "pacing");
+        const pc = this._mapPacingRow(iface);
         const sh = UI.row({
           id: "waze.sharpness",
           title: "Map sharpness",
@@ -2711,6 +2785,12 @@
         out.push(UI.group("Map", [skinNote, mr, zr, pc, sh].filter(Boolean)));
         out.push(UI.group("While driving", [this._typingWhileDrivingRow(car)]));
       }
+      // on a phone: the device's own map setting; the look, the map colours and Waze's own settings are
+      // the car page's (its browser keeps them, or it reaches them through the car-app channel)
+      if (isCar && this.phone) {
+        out.push(UI.group("Map", [this._mapPacingRow(iface)],
+          "The car interface's look, its map colours and Waze's own settings are changed on the car's screen."));
+      }
       // Waze's own car settings, drawn from its settings screens (js/carapp/carapp-settings-view.js):
       // only while the car interface runs (its channel is there), not while Car is only staged
       if (isCar && car && car.mode === "car" && car.openAppSettings && global.TLCarAppSettingsView) {
@@ -2718,6 +2798,31 @@
         out.push(view.element());
       }
       return out;
+    }
+
+    /** the car interface's map frame rate (POST /api/appInterface mapPacing, teslalinux-atl): it restarts Waze */
+    _mapPacingRow(iface) {
+      const pacingSaved = ["auto", "app", "full"].includes(iface.mapPacing) ? iface.mapPacing : "auto";
+      const pc = UI.row({
+        id: "waze.pacing",
+        title: "Map frame rate",
+        chips: [UI.CHIP.restart()],
+        stack: true,
+        detail: "Automatic is smooth while the map moves and lets the Pi rest while it is still; Full works the Pi hardest",
+        after: this._versionNote(iface.mapPacingSupport, "Waze keeps its own rate."),
+        control: UI.segmented(
+          [
+            { value: "auto", label: "Automatic", caption: "60 while moving, default" },
+            { value: "app", label: "Waze's own", caption: "30 per second" },
+            { value: "full", label: "Full", caption: "up to 60 per second" },
+          ],
+          this._staged("pacing", pacingSaved),
+          (v) => this._stage(pc, "pacing", "Map frame rate", pacingSaved, v, () => this.apiClient.setMapPacing(v)),
+          { label: "Map frame rate" },
+        ),
+      });
+      this._markStaged(pc, "pacing");
+      return pc;
     }
 
     /**
@@ -2897,7 +3002,7 @@
           id: "sound.browser",
           title: "Sound in the car's browser",
           dim: onPiOnly,
-          detail: onPiOnly ? "Off while Waze's sound plays only on the Pi" : null,
+          detail: onPiOnly ? "Off while Waze's sound plays only on the Pi" : this.phone ? CAR_PAGE_FOLLOWS : null,
           more: [
             "Turn it off to use Bluetooth audio from the device instead. Browser audio with the picture needs a lot of Wi-Fi bandwidth.",
             "No sound in the car? The car's browser sometimes loses its audio; restarting the car's touchscreen brings it back. That is a browser problem, not this device.",
@@ -2918,7 +3023,7 @@
           title: "Browser volume",
           stack: true,
           dim: onPiOnly || !enabled,
-          detail: "Above 100 % boosts quiet prompts",
+          detail: this.phone ? "Above 100 % boosts quiet prompts. " + CAR_PAGE_FOLLOWS : "Above 100 % boosts quiet prompts",
           control: UI.slider({
             min: 0,
             max: 150,
@@ -3482,7 +3587,8 @@
         const draft = { ...config };
         mutator(draft);
         await this.apiClient.postDisplayState(draft);
-        this.displayController.triggerResizeFromViewport();
+        // the car's page sizes the picture from its window; a phone has no picture of its own
+        if (this.displayController) this.displayController.triggerResizeFromViewport();
         this.cache.display = draft;
         return true;
       } catch (_error) {

@@ -2433,3 +2433,207 @@
   line-height: 1.45;
   white-space: pre-line;
 }
+
+/* teslalinux: Settings on your phone (Connections > Your phone): the steps, each with its QR code
+   (the hotspot's Wi-Fi code, the page's address) beside it, or under it in a narrow sheet */
+#page-settings .phone-link {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#page-settings .phone-link-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 14px;
+}
+
+#page-settings .phone-link-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--raised);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+#page-settings .phone-link-text {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+#page-settings .phone-link-title {
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 32px;
+}
+
+#page-settings .phone-link-text p {
+  margin: 2px 0 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+#page-settings .phone-link-text b {
+  color: var(--ink);
+}
+
+#page-settings .phone-link-qr {
+  flex: none;
+  width: 172px;
+  height: 172px;
+  margin-inline-start: 46px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+#page-settings .phone-link-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#page-settings .phone-link-url {
+  overflow-wrap: anywhere;
+}
+
+#page-settings .phone-link-fine {
+  margin: 20px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+/* teslalinux: the phone page (phone.html), on phones and foldables. The notch, the rounded corners and
+   the home bar stay clear when it runs from the home screen (viewport-fit=cover); there is no map to go
+   back to, so Back only goes from a section to the list of sections (at 600 px and below) */
+.tl-phone #page-settings {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --hinge: 0px;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+
+.tl-phone #page-settings .bar-title {
+  grid-column: 2;
+}
+
+.tl-phone #page-settings .bar-end {
+  grid-column: 3;
+}
+
+.tl-phone #page-settings .st-app[data-view="list"] .bar-back {
+  display: none;
+}
+
+.tl-phone #page-settings .st-app[data-view="list"] .bar-title {
+  padding-inline-start: var(--gutter);
+}
+
+@media (min-width: 601px) {
+  .tl-phone #page-settings .bar-back {
+    visibility: hidden;
+  }
+}
+
+.tl-phone #page-settings .rbar {
+  bottom: calc(16px + var(--safe-bottom));
+}
+
+.tl-phone #page-settings .toast {
+  bottom: calc(18px + var(--safe-bottom));
+}
+
+.tl-phone #page-settings .results {
+  top: calc(var(--bar-h) + var(--safe-top));
+  inset-inline-start: calc(var(--rail-w) + var(--hinge));
+  padding-bottom: calc(40px + var(--safe-bottom));
+}
+
+.tl-phone #page-settings .sheet {
+  top: calc(var(--bar-h) + 6px + var(--safe-top));
+  bottom: calc(10px + var(--safe-bottom));
+}
+
+.tl-phone #connectivity-banner {
+  top: env(safe-area-inset-top, 0px);
+}
+
+@media (max-width: 600px) {
+  .tl-phone #page-settings .sheet {
+    top: 0;
+    bottom: 0;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
+  }
+
+  .tl-phone #page-settings .rbar {
+    bottom: calc(8px + var(--safe-bottom));
+  }
+}
+
+/* A foldable half folded like a book, or a dual-screen phone (the Viewport Segments API: two segments
+   side by side, the fold or hinge between them): the list of sections fills the first screen, the
+   section the second, nothing lies on the fold, and sheets open on the second screen. The segments
+   are taken as equal (every such device has them so), which also keeps a right-to-left page right. */
+@media (horizontal-viewport-segments: 2) {
+  .tl-phone #page-settings {
+    --hinge: calc(env(viewport-segment-left 1 0, 50vw) - env(viewport-segment-right 0 0, 50vw));
+    --rail-w: calc(env(viewport-segment-width 0 0, 50vw) - var(--safe-left));
+  }
+
+  .tl-phone #page-settings .st-app {
+    grid-template-columns: var(--rail-w) var(--hinge) minmax(0, 1fr);
+  }
+
+  .tl-phone #page-settings .bar {
+    grid-template-columns: var(--rail-w) var(--hinge) minmax(0, 1fr) auto;
+  }
+
+  .tl-phone #page-settings .bar-title {
+    grid-column: 3;
+  }
+
+  .tl-phone #page-settings .bar-end {
+    grid-column: 4;
+  }
+
+  .tl-phone #page-settings .rail {
+    grid-column: 1;
+  }
+
+  .tl-phone #page-settings .pane {
+    grid-column: 3;
+  }
+
+  .tl-phone #page-settings .sheet,
+  .tl-phone #page-settings .rbar {
+    inset-inline-start: calc(var(--rail-w) + var(--safe-left) + var(--hinge) + 10px);
+    inset-inline-end: calc(10px + var(--safe-right));
+    width: auto;
+    max-width: none;
+  }
+
+  .tl-phone #page-settings .toast {
+    left: calc(var(--rail-w) + var(--safe-left) + var(--hinge) + (100vw - var(--rail-w) - var(--safe-left) - var(--hinge)) / 2);
+  }
+}
+
+/* half folded like a laptop (two segments one above the other): the rows scroll across the fold as in
+   any list, and sheets open on the lower half, below it */
+@media (vertical-viewport-segments: 2) {
+  .tl-phone #page-settings .sheet {
+    top: calc(env(viewport-segment-top 0 1, 50vh) + 6px);
+  }
+}

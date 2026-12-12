@@ -95,12 +95,21 @@ The settings page's Status, Network and System update sections (new routes only)
                           took, from host/teslalinux-boottime's file, with the last starts, and
                           system.teslalinux: the release and build installed, from the dist's MANIFEST,
                           null without one)
-* GET  /api/network       hotspot name and country (the password never leaves the device), LTE settings
+* GET  /api/network       hotspot name and country (the password is never sent; only GET /api/phoneLink's
+                          Wi-Fi code carries it, to a device already on the hotspot), LTE settings
                           (APN, user, roaming, enabled; no password) from `teslalinux-network lte-state`
 * POST /api/network       JSON {when: "now"|"boot", hotspot: {ssid, psk, country}, lte: {apn, user,
                           password, roaming, enabled, clearPassword}}: `teslalinux-network apply` (root,
                           sudoers) writes the env file / LTE profile; answers {ok, message}
 * GET  /api/wifiScan      the networks the backup Wi-Fi card sees (`teslalinux-network wifi-scan`)
+* GET  /api/phoneLink     where a phone opens these settings (web/phone.html): {"url":
+                          https://DEVICE_HOST/phone.html, "ssid": the hotspot's name, "qr": the url as
+                          an SVG QR code, "wifiQr": the hotspot as a Wi-Fi QR code a phone's camera
+                          joins (WIFI:T:WPA;S:...;P:...;;)}. The Wi-Fi code holds the hotspot password,
+                          so it goes only to a device on the hotspot itself (nginx's X-Real-IP in
+                          AP_SUBNET), which knew the password to get there; elsewhere (the backup
+                          Wi-Fi's network, no header) it is null. Both null without
+                          services/gates/tlqr.py. The password is never in the answer as text
   POST /api/network's "wifi": {enabled, prefer: "lte"|"wifi", add: {ssid, psk, hidden, open}, remove}: the
                           backup Wi-Fi (a second card joins a saved network; host/teslalinux-uplink routes
                           through it when LTE has no internet); /api/status's "failover" is that daemon's state.
@@ -298,7 +307,7 @@ DISPLAY_FIELDS = (("width", tp.VD_WIDTH), ("height", tp.VD_HEIGHT), ("density", 
 REAR_DISPLAY_FIELDS = ("isRearDisplayEnabled", "isRearDisplayPrioritised")
 ROUTES_GET = {"configuration", "displayState", "deviceInfo", "health", "openUpdater", "certificate", "appState",
               "appUpdate", "locale", "keyboard", "appInterface", "status", "network", "systemUpdate", "wifiScan",
-              "gpuSpeed", "audioOutput", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsFile", "logsSend", "diagnostics"}
+              "gpuSpeed", "audioOutput", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsFile", "logsSend", "diagnostics", "phoneLink"}
 ROUTES_POST = set(TEXT_ROUTES) | {"displayState", "appRestart", "appUpdateSettings", "appUpdateCheck", "appUpdateUpload",
                                   "locale", "keyboard", "appInterface", "network", "systemUpdate", "gpuSpeed",
                                   "audioOutput", "audioTest", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsSend", "diagnostics"}
@@ -2470,6 +2479,37 @@ def release_update_action(req):
 
 # ---------------------------------------------------------------------------- certificate
 
+def wifi_qr_text(ssid, psk):
+    """the Wi-Fi network as phone cameras read it (the ZXing WIFI: format; \\ ; , : " escaped)"""
+    esc = lambda v: re.sub(r'([\\;,:"])', r"\\\1", v)  # noqa: E731
+    if not psk:
+        return "WIFI:T:nopass;S:%s;;" % esc(ssid)
+    return "WIFI:T:WPA;S:%s;P:%s;;" % (esc(ssid), esc(psk))
+
+
+def phone_link_state(client_ip):
+    """GET /api/phoneLink: the phone page's address on this device's name (the car's own page may be on
+    fullscreen.DEVICE_HOST or an IP literal, so not the request's host), the hotspot to join first, and
+    both as QR codes for the phone's camera; the hotspot's code only for a client on the hotspot"""
+    env = current_env()
+    url = "https://%s/phone.html" % (env.get("DEVICE_HOST") or "car.alexahub.dev")
+    ssid, psk, subnet = env.get("AP_SSID", ""), env.get("AP_PSK", ""), env.get("AP_SUBNET", "")
+    on_hotspot = bool(client_ip and subnet and client_ip.startswith(subnet + "."))
+    try:
+        import tlqr  # services/gates/tlqr.py, installed next to this file
+    except ImportError:  # without it the page shows the address and the hotspot's name as text only
+        tlqr = None
+    qr = wifi_qr = None
+    if tlqr:
+        try:
+            qr = tlqr.svg(url, module=6)
+            if on_hotspot and ssid:
+                wifi_qr = tlqr.svg(wifi_qr_text(ssid, psk), module=6)
+        except ValueError:  # longer than the encoder's 213 bytes: the text instructions remain
+            pass
+    return {"url": url, "ssid": ssid, "qr": qr, "wifiQr": wifi_qr}
+
+
 def certificate_state():
     try:
         with open(CERT_STATE) as f:
@@ -2675,6 +2715,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(network_state())
         if route == "wifiScan":
             return self._json(wifi_scan())
+        if route == "phoneLink":
+            return self._json(phone_link_state(self.headers.get("X-Real-IP")))
         if route == "wifiConnect":
             return self._json(wifi_connect_state())
         if route == "systemUpdate":

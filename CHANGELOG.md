@@ -15,6 +15,20 @@ version's.
 
 ## [Unreleased]
 
+### Settings on your phone
+
+*Settings > Connections > Your phone.*
+
+- The device's settings now open on a phone too. On the car's screen, Show codes gives two QR codes:
+  the first joins the phone to the hotspot, the second opens the settings
+  (`https://car.alexahub.dev/phone.html`). Add the page to the phone's home screen to keep it at
+  hand; it works while the phone is connected to the hotspot.
+- The phone has the same settings as the car's screen, except the ones the car's screen keeps for
+  itself (the car interface's look, voice search). The picture's format and size are shown but are
+  changed on the car's screen.
+- Made for phones and foldables: the cover screen, the unfolded screen, and half folded (the list of
+  settings on one side of the fold, the setting on the other).
+
 ## [0.9.6] - 2026-12-12
 
 Waze has sound from the first start of the day, and the speaker keeps its volume.

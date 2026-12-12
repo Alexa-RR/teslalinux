@@ -1,0 +1,13 @@
+{
+  "name": "Teslalinux",
+  "short_name": "Teslalinux",
+  "description": "Teslalinux settings on your phone, while it is connected to the device's hotspot.",
+  "start_url": "./phone.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1e1e20",
+  "theme_color": "#1e1e20",
+  "icons": [
+    { "src": "./assets/teslalinux-logo.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
+  ]
+}
