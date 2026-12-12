@@ -1480,10 +1480,14 @@ def map_skin_status():
     listed = [e for e in entries if any(isinstance(v, dict) and v.get("versionCode") == vc for v in e.get("verified") or [])]
     # each entry's file: missing, verified (this version and these contents), applies (contents verified
     # for another version, or every replacement once in it: mapskin.py effective), or no
-    files = []
+    # one state per file; a file with several entries (a Waze version that changed it has entries of
+    # its own) takes the best of them, as the launcher uses the one that fits (mapskin.py effective)
+    by_path = {}
     for e in entries:
-        path = e.get("path") or ""
-        path = path if path.startswith("/") else os.path.join(APP_DATA_DIR, path)
+        by_path.setdefault(e.get("path") or "", []).append(e)
+    files = []
+    for rel, group in by_path.items():
+        path = rel if rel.startswith("/") else os.path.join(APP_DATA_DIR, rel)
         try:
             with open(path, "rb") as f:
                 data = f.read()
@@ -1491,14 +1495,16 @@ def map_skin_status():
             files.append("missing")
             continue
         sha = hashlib.sha256(data).hexdigest()
-        pairs = [v for v in e.get("verified") or [] if isinstance(v, dict)]
-        if any(v.get("versionCode") == vc and str(v.get("sha256", "")).lower() == sha for v in pairs):
-            files.append("verified")
-        elif any(str(v.get("sha256", "")).lower() == sha for v in pairs) or "contents" in e \
-                or _skin_replaces(data, e.get("replace"), (manifest or {}).get("replacements")):
-            files.append("applies")
-        else:
-            files.append("no")
+        state = "no"
+        for e in group:
+            pairs = [v for v in e.get("verified") or [] if isinstance(v, dict)]
+            if any(v.get("versionCode") == vc and str(v.get("sha256", "")).lower() == sha for v in pairs):
+                state = "verified"
+                break
+            if any(str(v.get("sha256", "")).lower() == sha for v in pairs) or "contents" in e \
+                    or _skin_replaces(data, e.get("replace"), (manifest or {}).get("replacements")):
+                state = "applies"
+        files.append(state)
     present = [f for f in files if f != "missing"]
     if listed and all(f == "verified" for f in present):
         state = "verified" if len(present) == len(files) else "pending"
@@ -1513,8 +1519,16 @@ def map_skin_status():
 
 def _skin_replaces(data, replace, named):
     """ATL's rule for an overlay's text replacements (mapskin.py transform): every FROM occurs exactly
-    once in DATA and no two overlap"""
-    pairs = (named or {}).get(replace) if isinstance(replace, str) else replace
+    once in DATA and no two overlap. REPLACE names a list of NAMED, or is a list of such names (their
+    lists one after the other, mapskin.py replacements), or is the pairs themselves."""
+    named = named or {}
+    if isinstance(replace, str):
+        pairs = named.get(replace)
+    elif isinstance(replace, list) and replace and all(isinstance(x, str) for x in replace):
+        lists = [named.get(x) for x in replace]
+        pairs = None if any(not isinstance(x, list) for x in lists) else [p for x in lists for p in x]
+    else:
+        pairs = replace
     if not isinstance(pairs, list) or not pairs:
         return False
     spans = []

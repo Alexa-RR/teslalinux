@@ -165,8 +165,29 @@ VERIFIED_AUTO = {
 VERIFIED_AUTO[1030752] = dict(VERIFIED_AUTO[1030750], loop=dict(
     VERIFIED_AUTO[1030750]["loop"],
     **{"class": "Lcom/waze/map/dh;", "sha256": "eb27bfda70a18ff39f55c8bb17fc3527027096e2185de89c7d71c5da0b942f15"}))
+
+
+def _limiter_renamed(v, cls):
+    """V (a VERIFIED_AUTO entry) with its limiter class renamed CLS, its members keeping their names"""
+    old = v["class"]
+    return dict(v, **{"class": cls, "code": {k: (regs, ins, [t.replace(old, cls) for t in text])
+                                             for k, (regs, ins, text) in v["code"].items()}})
+
+
+# Waze 5.29.0.0: the frame limiter is 5.28's renamed com.waze.br.a (same members and code; its one
+# subclass is still com.waze.map.opengl.m). The map loop com.waze.map.dl does what 5.28's does (the
+# same 17 ms / 33 ms waits and 5 s touch boost) in reshaped code: the draw calls
+# NativeCanvasRenderer.DrawNTV directly, the loop reposts itself through the renderer's
+# WazeNativeLooperDispatcher instead of NativeManager.PostRunnable, and the class has a third method
+# (a(), which stops the loop). Read from its dex (Dec 12 2026); not measured on a Pi yet.
+VERIFIED_AUTO[1030757] = dict(_limiter_renamed(VERIFIED_AUTO[1030752], "Lcom/waze/br/a;"), loop=dict(
+    VERIFIED_AUTO[1030752]["loop"],
+    **{"class": "Lcom/waze/map/dl;", "sha256": "7377e8feb78e242414d729f6a6374d6bd39f5b80349a2a2444541ce5a3e05632",
+       "shape": {"sha256": "d229a001eb96b4114055b6843dbe6ab77baf8e3a2cd962be3161b4e45777daa2",
+                 "access": 0x10, "super": "Ljava/lang/Object;", "interfaces": ("Ljava/lang/Runnable;",),
+                 "fields": 3, "methods": 3}}))
 # the version names, for the settings page (services/api/api.py map_pacing_status)
-VERIFIED_NAMES = {1030750: "5.27.5.0", 1030752: "5.28.0.0"}
+VERIFIED_NAMES = {1030750: "5.27.5.0", 1030752: "5.28.0.0", 1030757: "5.29.0.0"}
 
 ATL_LIMITER = "Landroid/atl/ATLFrameRateLimiter;"
 OBJECT = "Ljava/lang/Object;"

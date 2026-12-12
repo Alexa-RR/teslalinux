@@ -116,6 +116,146 @@ def waze_dexes(cls="Lcom/waze/qq/z;", fields=("p", "q", "r", "s"), getters=(("w"
     return [("classes.dex", ws.Dex(wp.write_dex([reading, caller])))]
 
 
+V2 = ws.VERIFIED[1030757]
+TYPES_2 = ("I", ws.STRING, "Z", "I", "D")
+# how each type is stored (into v1 from vA), read (into v1 from v3, toString) and read and returned (getters)
+IPUT = {"I": 0x59, "D": 0x5a, ws.STRING: 0x5b, "Z": 0x5c}
+IGET = {"I": 0x52, "D": 0x53, ws.STRING: 0x54, "Z": 0x55}
+RET = {"I": 0x0f, "D": 0x10, ws.STRING: 0x11, "Z": 0x0f}
+
+
+def waze_dexes_2(cls="Lcom/waze/qq/y;", fields=("p", "q", "r", "s", "t", "u"), zone="Lcom/waze/qq/a;",
+                 getters=(("a", "speedKph"), ("b", "speedLimit"), ("c", "speed"), ("d", "averageSpeedZone"),
+                          ("e", "units"), ("f", "metric")),
+                 jni="Lcom/waze/qq/Base;", caller=("Lcom/waze/qq/Manager;", "k"), flow="m",
+                 null_check=("Lo/k/a;", "b", "(Ljava/lang/Object;Ljava/lang/String;)V"), metric_from=12):
+    """[("classes.dex", Dex)] in the second shape (Waze 5.29's): the JNI entry JNI.updateSpeedometerJNI
+    passing everything to CALLER, which makes the zone and the reading CLS (FIELDS in the order speed,
+    units, metric, speedLimit, speedKph, averageSpeedZone) and hands it to its FLOW. METRIC_FROM: the
+    register the metric argument is moved from (12: the parameter)."""
+    types = TYPES_2 + (zone,)
+    f = [("field", (cls, n, t)) for n, t in zip(fields, types)]
+    init = "(ILjava/lang/String;ZIDL%s;)V" % zone[1:-1]
+    ctor = [0x001a, ("string", "units"), 0x2071, ("method", null_check), 0x0003,
+            0x1070, ("method", (ws.OBJECT, "<init>", "()V")), 0x0001]
+    reg = 2
+    for i, t in enumerate(types):  # iput-KIND vREG v1 FIELD
+        ctor += [IPUT.get(t, 0x5b) | (1 << 12) | (reg << 8), f[i]]
+        reg += 2 if t == "D" else 1
+    ctor.append(0x000e)
+    index = {v: i for i, v in enumerate(ws.VALUES_2)}
+    methods = [("<init>", init, 0x10001, (9, 8, 2, ctor))]
+    for name, what in getters:
+        t = types[index[what]]
+        regs = 3 if t == "D" else 1
+        methods.append((name, "()" + t, 0x11, (regs, 1, 0, [IGET.get(t, 0x54) | ((regs - 1) << 12), f[index[what]], RET.get(t, 0x11)])))
+    to_string = []
+    for label, i in zip(V2["toString"], range(6)):
+        to_string += [0x001a, ("string", label), 0x3100 | IGET.get(types[i], 0x54), f[i]]
+    methods += [("equals", "(Ljava/lang/Object;)Z", 0x11, (2, 2, 0, [0x0012, 0x000f])),
+                ("hashCode", "()I", 0x11, (1, 1, 0, [0x0012, 0x000f])),
+                ("toString", "()Ljava/lang/String;", 0x11, (4, 1, 0, to_string + [0x0011]))]
+    reading = {"class": cls, "access": 0x11, "super": ws.OBJECT, "interfaces": [],
+               "fields": [(n, t, 0x12) for n, t in zip(fields, types)], "methods": methods}
+    entry = {"class": jni, "access": 0x401, "super": ws.OBJECT, "interfaces": [], "fields": [],
+             "methods": [(ws.JNI_METHOD, ws.JNI_PROTO, 0x14, (10, 10, 10, [
+                 0x001f, ("type", caller[0]),  # check-cast v0 CALLER
+                 0x0a74, ("method", caller + (ws.JNI_PROTO,)), 0x0000,  # invoke-virtual/range {v0..v9}
+                 0x000e]))]}
+    # this v9; speed v10, units v11, metric v12, limit v13, kph v14-15, has zone v16, average v17, unknown v18
+    site = [0x0812,  # const/4 v8 0
+            0x1038, 13,  # if-eqz v16 +13
+            0x0177, ("method", ("Ljava/lang/Integer;", "valueOf", "(I)Ljava/lang/Integer;")), 0x0011,  # invoke-static/range {v17}
+            0x010c,  # move-result-object v1
+            0x0822, ("type", zone),  # new-instance v8 ZONE
+            0x0002, 18,  # move/from16 v0 v18
+            0x3070, ("method", (zone, "<init>", ws.ZONE_INIT_PROTO)), 0x0018,  # invoke-direct {v8,v1,v0}
+            0x9054, ("field", (caller[0], flow, "Lo/k/b;")),  # iget-object v0 v9 FLOW
+            0x0122, ("type", cls),  # new-instance v1 CLS
+            0xa201, 0xb307, 0x0401 | (metric_from << 12), 0xd501, 0xe604,  # move v2..v7 from v10..v14
+            0x0876, ("method", (cls, "<init>", init)), 0x0001,  # invoke-direct/range {v1..v8}
+            0x2072, ("method", ("Lo/k/b;", "e", "(Ljava/lang/Object;)V")), 0x0010,  # invoke-interface {v0,v1}
+            0x000e]
+    manager = {"class": caller[0], "access": 0x11, "super": jni, "interfaces": [], "fields": [(flow, "Lo/k/b;", 0x12)],
+               "methods": [(caller[1], ws.JNI_PROTO, 0x11, (19, 10, 8, site))]}
+    return [("classes.dex", ws.Dex(wp.write_dex([reading, entry, manager])))]
+
+
+class SecondShape(unittest.TestCase):
+    def test_dex(self):
+        # the class made for 5.29: Waze's constructor passing everything to ATL's second constructor,
+        # the getters ATL's, the zone cast back to Waze's class
+        dex = ws.Dex(ws.reading_class_dex(V2))
+        cd = dex.class_def(V2["class"])
+        self.assertEqual((cd["access"], cd["super"]), (0x11, ws.ATL_BASE))
+        cls = dex.class_data(cd["data"])
+        self.assertEqual([(n, p) for n, p, _a, _c in cls["direct"]], [("<init>", "(ILjava/lang/String;ZIDLcom/waze/bz/a;)V")])
+        code = {n: c for n, _p, _a, c in cls["direct"] + cls["virtual"]}
+        regs, ins, _t, units = dex.code(code["<init>"])
+        self.assertEqual((regs, ins), (8, 8))
+        self.assertEqual(ws.disassemble(dex, units), [
+            "invoke-direct/range {v0..v7} %s-><init>(ILjava/lang/String;ZIDLjava/lang/Object;)V" % ws.ATL_BASE, "return-void"])
+        self.assertEqual(ws.disassemble(dex, dex.code(code["d"])[3]), [
+            "invoke-virtual {v1} %s->getAverageSpeedZone()Ljava/lang/Object;" % ws.ATL_BASE,
+            "move-result-object v0", "check-cast v0 Lcom/waze/bz/a;", "return-object v0"])
+        self.assertEqual(ws.disassemble(dex, dex.code(code["f"])[3]), [
+            "invoke-virtual {v1} %s->isMetric()Z" % ws.ATL_BASE, "move-result v0", "return v0"])
+        self.assertEqual(sorted((n, p) for n, p, _a, _c in cls["virtual"]),
+                         [("a", "()D"), ("b", "()I"), ("c", "()I"), ("d", "()Lcom/waze/bz/a;"),
+                          ("e", "()Ljava/lang/String;"), ("f", "()Z")])
+
+    def test_verified_versions_agree(self):
+        # 5.28 and 5.29 differ only in names
+        a, b = ws.VERIFIED[1030752], ws.VERIFIED[1030757]
+        self.assertEqual((ws.values_of(a), a["getters"], a["toString"]), (ws.values_of(b), b["getters"], b["toString"]))
+        self.assertEqual(set(ws.VERIFIED), set(ws.VERIFIED_NAMES))
+
+    def test_own_names(self):
+        dexes = waze_dexes_2()
+        with self.assertRaises(ws.Mismatch):
+            ws.check_dexes("base.apk", dexes, V2)
+        v = ws.derive(dexes, V2)
+        ws.check_dexes("base.apk", dexes, v)
+        self.assertEqual(v["class"], "Lcom/waze/qq/y;")
+        self.assertEqual(v["jni"], "Lcom/waze/qq/Base;")
+        self.assertEqual(v["caller"], ("Lcom/waze/qq/Manager;", "k", ws.JNI_PROTO))
+        self.assertEqual(v["caller_flow"], "m")
+        self.assertEqual(ws.zone_of(v), "Lcom/waze/qq/a;")
+        ws.Dex(ws.reading_class_dex(v))
+
+    def test_other_shapes_refused(self):
+        # the metric argument not the parameter (here the units' register)
+        with self.assertRaises(ws.Mismatch):
+            dexes = waze_dexes_2(metric_from=11)
+            ws.check_dexes("base.apk", dexes, ws.derive(dexes, V2))
+        # the first shape's template does not take a second-shape app
+        with self.assertRaises(ws.Mismatch):
+            dexes = waze_dexes_2()
+            ws.check_dexes("base.apk", dexes, ws.derive(dexes, V))
+
+    def test_atl_check(self):
+        # an ATL with only the first shape's constructor cannot take a 5.28+ reading class
+        def atl_jar(d, second):
+            members = [("<init>", ws.INIT_PROTO)] + [(n, "()" + t) for k, (n, t) in ws.BASE_GETTERS.items() if k in ws.VALUES_1]
+            if second:
+                members += [("<init>", ws.BASE_INITS[ws.VALUES_2]), ("isMetric", "()Z"),
+                            ("getAverageSpeedZone", "()Ljava/lang/Object;")]
+            methods = [(n, p, 0x1 | (0x10000 if n == "<init>" else 0), (2, 1, 0, [0x000e])) for n, p in members]
+            dex = wp.write_dex([{"class": ws.ATL_BASE, "access": 0x1, "super": ws.OBJECT, "interfaces": [],
+                                 "fields": [], "methods": methods}])
+            out = os.path.join(d, "api-impl-%d.jar" % second)
+            with zipfile.ZipFile(out, "w") as z:
+                z.writestr("classes.dex", dex)
+            return out
+        with tempfile.TemporaryDirectory() as d:
+            old, new = atl_jar(d, False), atl_jar(d, True)
+            ws.check_atl(old, V)
+            with self.assertRaises(ws.Mismatch):
+                ws.check_atl(old, V2)
+            ws.check_atl(new, V2)
+            ws.check_atl(new, V)
+
+
 class OtherVersions(unittest.TestCase):
     def test_verified_names(self):
         # a build that kept the verified version's names: its entry fits as it is

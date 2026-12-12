@@ -98,3 +98,12 @@ Verified so far:
   the idle map, a drive and the route overview (grey land, white or dark roads, the palette's water
   and parks, alternative routes in light blue, labels readable; traffic, highway shields and pins
   Waze's own; the route preview's "Current" bubble Waze's purple or cyan, as on 5.25).
+- Waze 5.28.0.0 (versionCode 1030752): the four files are byte for byte those of 5.27.5.0, so the
+  existing entries apply ("applies, not verified" until someone checks it in a car).
+- Waze 5.29.0.0 (versionCode 1030757), all four files, on the Debian VM. 5.29 changed the files and
+  added hard-coded route label outlines (`labelOutline = rgb(...)` for Navigation, StopPoint, Shared
+  and RouteDetour), so it has its own four entries ("... (5.29 on)"), whose `replace` names two lists:
+  the palette and `graphite-day-route-labels` / `graphite-night-route-labels`. When several entries
+  target one file, `mapskin.py effective` hands ATL only the best one for the installed version (the
+  one verified for it, else one whose original sha256 matches the file on disk, else the one with
+  the most replacements that apply).

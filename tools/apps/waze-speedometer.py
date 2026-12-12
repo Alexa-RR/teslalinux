@@ -68,13 +68,26 @@ ATL_BASE = "Landroid/atl/carhost/ATLCarSpeedometer;"
 OBJECT = "Ljava/lang/Object;"
 STRING = "Ljava/lang/String;"
 INIT_PROTO = "(ILjava/lang/String;ID)V"
+# The two shapes of Waze's reading, by the values its constructor takes, in order. The first (5.25 to
+# 5.27): speed, units, speedLimit, speedKph. The second (5.28 on) adds whether the units are metric
+# and the average speed zone (Waze's AverageSpeedZone: the enforced average speed of a stretch of road
+# and whether the position in it is known; null outside one), and its native code passes the zone's
+# parts to updateSpeedometerJNI (JNI_PROTO), whose Java side builds the zone and the reading.
+VALUES_1 = ("speed", "units", "speedLimit", "speedKph")
+VALUES_2 = ("speed", "units", "metric", "speedLimit", "speedKph", "averageSpeedZone")
+JNI_METHOD = "updateSpeedometerJNI"
+JNI_PROTO = "(ILjava/lang/String;ZIDZIZ)V"
+ZONE_INIT_PROTO = "(Ljava/lang/Integer;Z)V"
+# ATL_BASE's constructor for each shape (the generated class's constructor passes its parameters on)
+BASE_INITS = {VALUES_1: INIT_PROTO, VALUES_2: "(ILjava/lang/String;ZIDLjava/lang/Object;)V"}
 # ATL_BASE's getters, by what they return (the generated class's getters call them)
 BASE_GETTERS = {"speed": ("getSpeed", "I"), "units": ("getUnits", STRING),
-                "speedLimit": ("getSpeedLimit", "I"), "speedKph": ("getSpeedKph", "D")}
+                "speedLimit": ("getSpeedLimit", "I"), "speedKph": ("getSpeedKph", "D"),
+                "metric": ("isMetric", "Z"), "averageSpeedZone": ("getAverageSpeedZone", OBJECT)}
 
 # versionCode -> what was read in that version (by hand, from its dex): the reading class, its fields
-# in constructor order (speed, units, speedLimit, speedKph), its getters (name -> the value it returns),
-# and the one method that constructs it. The code checks below pin the rest.
+# in constructor order (as "values" names them; VALUES_1 when left out), its getters (name -> the
+# value it returns), and the one method that constructs it. The code checks below pin the rest.
 VERIFIED = {
     1030750: {  # Waze 5.27.5.0
         "class": "Lcom/waze/bz/o;",
@@ -86,9 +99,47 @@ VERIFIED = {
         "caller": ("Lcom/waze/location/LocationSensorListener;", "updateSpeedometer", INIT_PROTO),
         "caller_flow": "speedometerStateFlow",
     },
+    1030752: {  # Waze 5.28.0.0: the second shape; LocationSensorListenerBase.updateSpeedometerJNI calls
+        # LocationSensorListener.updateSpeedometer, which builds the zone and the reading
+        "values": VALUES_2,
+        "class": "Lcom/waze/by/o;",
+        "fields": (("a", "I"), ("b", STRING), ("c", "Z"), ("d", "I"), ("e", "D"), ("f", "Lcom/waze/by/a;")),
+        "getters": (("a", "speedKph"), ("b", "speedLimit"), ("c", "speed"), ("d", "averageSpeedZone"),
+                    ("e", "units"), ("f", "metric")),
+        "null_check": ("Lg/h/b/x;", "g", "(Ljava/lang/Object;Ljava/lang/String;)V"),
+        "toString": ("SpeedometerModel(speed=", ", units=", ", isMetric=", ", maxSpeedRoad=",
+                     ", normalizedSpeedKph=", ", averageSpeedZone="),
+        "jni": "Lcom/waze/location/LocationSensorListenerBase;",
+        "caller": ("Lcom/waze/location/LocationSensorListener;", "updateSpeedometer", JNI_PROTO),
+        "caller_flow": "speedometerStateFlow",
+    },
 }
+# Waze 5.29.0.0: the same shape; the JNI entry moved to LocationSensorNativeManagerBase, which calls
+# LocationSensorNativeManager.c
+VERIFIED[1030757] = dict(
+    VERIFIED[1030752],
+    **{"class": "Lcom/waze/bz/q;",
+       "fields": (("a", "I"), ("b", STRING), ("c", "Z"), ("d", "I"), ("e", "D"), ("f", "Lcom/waze/bz/a;")),
+       "jni": "Lcom/waze/location/LocationSensorNativeManagerBase;",
+       "caller": ("Lcom/waze/location/LocationSensorNativeManager;", "c", JNI_PROTO),
+       "caller_flow": "d"})
 # the version names of VERIFIED, for the settings page (services/api/api.py speedometer_status)
-VERIFIED_NAMES = {1030750: "5.27.5.0"}
+VERIFIED_NAMES = {1030750: "5.27.5.0", 1030752: "5.28.0.0", 1030757: "5.29.0.0"}
+
+
+def values_of(v):
+    """the values of V's reading class, in constructor order"""
+    return tuple(v.get("values", VALUES_1))
+
+
+def init_proto(v):
+    """the constructor of V's reading class: its fields' types, in order"""
+    return "(" + "".join(t for _n, t in v["fields"]) + ")V"
+
+
+def zone_of(v):
+    """the average speed zone's class of a second-shape V (None for the first)"""
+    return dict(zip(values_of(v), [t for _n, t in v["fields"]])).get("averageSpeedZone")
 
 # Waze's own speedometer setting in waze_config.db (table config_values, primary key domain, category, name)
 SHOW_ROW = ("user", "Map", "Show speedometer V4")
@@ -204,8 +255,22 @@ def disassemble(dex, units):
             out.append("%s v%d" % ({0x0a: "move-result", 0x0b: "move-result-wide", 0x0c: "move-result-object"}[op], aa)); pc += 1
         elif op in (0x01, 0x04, 0x07):
             out.append("%s v%d v%d" % ({0x01: "move", 0x04: "move-wide", 0x07: "move-object"}[op], a, b)); pc += 1
+        elif op in (0x02, 0x05, 0x08):
+            out.append("%s v%d v%d" % ({0x02: "move", 0x05: "move-wide", 0x08: "move-object"}[op], aa, units[pc + 1])); pc += 2
+        elif op == 0x12:
+            out.append("const/4 v%d %d" % (a, b - 16 if b > 7 else b)); pc += 1
         elif op == 0x13:
             out.append("const/16 v%d %d" % (aa, struct.unpack("<h", struct.pack("<H", units[pc + 1]))[0])); pc += 2
+        elif op == 0x1f:
+            out.append("check-cast v%d %s" % (aa, dex.type_name(units[pc + 1]))); pc += 2
+        elif op == 0x28:
+            out.append("goto %+d" % (aa - 256 if aa > 127 else aa)); pc += 1
+        elif 0x32 <= op <= 0x37:
+            kind = ["if-eq", "if-ne", "if-lt", "if-ge", "if-gt", "if-le"][op - 0x32]
+            out.append("%s v%d v%d %+d" % (kind, a, b, struct.unpack("<h", struct.pack("<H", units[pc + 1]))[0])); pc += 2
+        elif 0x38 <= op <= 0x3d:
+            kind = ["if-eqz", "if-nez", "if-ltz", "if-gez", "if-gtz", "if-lez"][op - 0x38]
+            out.append("%s v%d %+d" % (kind, aa, struct.unpack("<h", struct.pack("<H", units[pc + 1]))[0])); pc += 2
         elif op == 0x1a:
             out.append("const-string v%d %r" % (aa, dex.string(units[pc + 1]))); pc += 2
         elif op == 0x22:
@@ -242,11 +307,25 @@ def expect(what, got, want):
         raise Mismatch("%s: %s, expected %s" % (what, got, want))
 
 
+# how a field of each type is stored, read and returned
+STORE = {"I": "iput", "Z": "iput-boolean", "D": "iput-wide"}
+LOAD = {"I": ("iget", "return"), "Z": ("iget-boolean", "return"), "D": ("iget-wide", "return-wide")}
+
+
+def _store(t):
+    return STORE.get(t, "iput-object")
+
+
+def _load(t):
+    return LOAD.get(t, ("iget-object", "return-object"))
+
+
 def check_reading_class(dex, v):
     cls = v["class"]
     cd = dex.class_def(cls)
     if cd is None:
         return False
+    values = values_of(v)
     expect(cls + " access", cd["access"], 0x11)  # public final
     expect(cls + " superclass", cd["super"], OBJECT)
     expect(cls + " interfaces", cd["interfaces"], 0)
@@ -258,25 +337,26 @@ def check_reading_class(dex, v):
                           [("equals", "(Ljava/lang/Object;)Z", 0x11), ("hashCode", "()I", 0x11),
                            ("toString", "()Ljava/lang/String;", 0x11)])
     expect(cls + " methods", sorted((n, p, a) for n, p, a, _c in data["virtual"]), want_virtual)
-    expect(cls + " constructors", [(n, p, a) for n, p, a, _c in data["direct"]], [("<init>", INIT_PROTO, 0x10001)])
-    f = {value: (cls, name, typ) for (name, typ), value in zip(v["fields"], ("speed", "units", "speedLimit", "speedKph"))}
-    # the constructor stores its parameters in order: (this v1) speed v2, units v3, speedLimit v4, speedKph v5-v6
-    regs, ins, tries, units = dex.code(data["direct"][0][3])
+    expect(cls + " constructors", [(n, p, a) for n, p, a, _c in data["direct"]], [("<init>", init_proto(v), 0x10001)])
+    f = {value: (cls, name, typ) for (name, typ), value in zip(v["fields"], values)}
+    # the constructor stores its parameters in order: (this v1) speed v2, units v3, then the rest, each
+    # in the next register (a double in two)
+    ins = 1 + sum(2 if t == "D" else 1 for _n, t in v["fields"])
+    stores, reg = [], 2
+    for value in values:
+        stores.append("%s v%d v1 %s->%s:%s" % ((_store(f[value][2]), reg) + f[value]))
+        reg += 2 if f[value][2] == "D" else 1
+    regs, have_ins, tries, units = dex.code(data["direct"][0][3])
     nc = v["null_check"]
-    expect(cls + ".<init>", (regs, ins, tries, disassemble(dex, units)), (7, 6, 0, [
+    expect(cls + ".<init>", (regs, have_ins, tries, disassemble(dex, units)), (ins + 1, ins, 0, [
         "const-string v0 'units'",
         "invoke-static {v3,v0} %s->%s%s" % nc,
-        "invoke-direct {v1} Ljava/lang/Object;-><init>()V",
-        "iput v2 v1 %s->%s:%s" % f["speed"],
-        "iput-object v3 v1 %s->%s:%s" % f["units"],
-        "iput v4 v1 %s->%s:%s" % f["speedLimit"],
-        "iput-wide v5 v1 %s->%s:%s" % f["speedKph"],
-        "return-void"]))
+        "invoke-direct {v1} Ljava/lang/Object;-><init>()V"] + stores + ["return-void"]))
     # each getter returns its field
     code = {n: c for n, _p, _a, c in data["virtual"]}
     for name, value in v["getters"]:
         regs, ins, tries, units = dex.code(code[name])
-        kind = {"I": ("iget", "return"), "D": ("iget-wide", "return-wide"), STRING: ("iget-object", "return-object")}[f[value][2]]
+        kind = _load(f[value][2])
         self_reg = regs - 1
         expect("%s.%s" % (cls, name), (ins, tries, disassemble(dex, units)),
                (1, 0, ["%s v0 v%d %s->%s:%s" % ((kind[0], self_reg) + f[value]), "%s v0" % kind[1]]))
@@ -286,16 +366,38 @@ def check_reading_class(dex, v):
     labels = [line.split(" ", 2)[2] for line in text if line.startswith("const-string")]
     expect(cls + ".toString labels", labels, [repr(s) for s in v["toString"]])
     gets = [line.split(" ")[-1] for line in text if line.startswith("iget")]
-    expect(cls + ".toString fields", gets, ["%s->%s:%s" % f[k] for k in ("speed", "units", "speedLimit", "speedKph")])
+    expect(cls + ".toString fields", gets, ["%s->%s:%s" % f[k] for k in values])
     return True
 
 
 def _field_of(v, value):
-    return dict(zip(("speed", "units", "speedLimit", "speedKph"), [n for n, _t in v["fields"]]))[value]
+    return dict(zip(values_of(v), [n for n, _t in v["fields"]]))[value]
 
 
 def _type_of(v, value):
     return dict(v["fields"])[_field_of(v, value)]
+
+
+def _writes(line, reg):
+    """whether the instruction LINE writes register REG (of the opcodes disassemble knows; a wide
+    value's second register counts too)"""
+    op, parts = line.split(" ")[0], line.split(" ")
+    if not op.startswith(("move", "const", "new-instance", "iget", "check-cast")) or len(parts) < 2:
+        return False
+    first = int(parts[1][1:])
+    return reg == first or (op in ("move-wide", "move-result-wide", "iget-wide") and reg == first + 1)
+
+
+def _writer(text, end, reg):
+    """(index, instruction) of the last instruction of TEXT before index END that writes register REG,
+    read straight back ((None, None): none does before a branch; the arguments checked with it are set
+    just before the call, with no branch between)"""
+    for i in range(end - 1, -1, -1):
+        if _writes(text[i], reg):
+            return i, text[i]
+        if text[i].split(" ")[0].startswith(("if-", "goto")):
+            return None, None
+    return None, None
 
 
 def check_caller(dex, v):
@@ -308,19 +410,90 @@ def check_caller(dex, v):
     expect("%s.%s%s" % (cls, method, proto), len(found), 1)
     regs, ins, tries, units = dex.code(found[0])
     text = disassemble(dex, units)
-    # new reading(speed, units, speedLimit, speedKph) from the method's parameters (this v6, v7..v11)
-    expect("%s.%s" % (cls, method), (regs, ins, tries, text[:6]), (12, 6, 0, [
-        "new-instance v0 " + v["class"],
-        "move v1 v7", "move-object v2 v8", "move v3 v9", "move-wide v4 v10",
-        "invoke-direct/range {v0..v5} %s-><init>%s" % (v["class"], INIT_PROTO)]))
-    expect("%s.%s stores it in" % (cls, method), text[6].split(" ")[3].split(":")[0], "%s->%s" % (cls, v["caller_flow"]))
+    if values_of(v) == VALUES_1:
+        # new reading(speed, units, speedLimit, speedKph) from the method's parameters (this v6, v7..v11)
+        expect("%s.%s" % (cls, method), (regs, ins, tries, text[:6]), (12, 6, 0, [
+            "new-instance v0 " + v["class"],
+            "move v1 v7", "move-object v2 v8", "move v3 v9", "move-wide v4 v10",
+            "invoke-direct/range {v0..v5} %s-><init>%s" % (v["class"], INIT_PROTO)]))
+        expect("%s.%s stores it in" % (cls, method), text[6].split(" ")[3].split(":")[0], "%s->%s" % (cls, v["caller_flow"]))
+        return True
+    _check_site_2(text, regs, ins, tries, v)
     return True
 
 
-def check_atl(api_impl):
-    """ATL's api-impl.jar has ATL_BASE with the constructor and getters the generated class calls
-    (an older ATL without it would make the app's reading class fail to load)"""
-    want = set([("<init>", INIT_PROTO)] + [(n, "()" + t) for n, t in BASE_GETTERS.values()])
+def _check_site_2(text, regs, ins, tries, v):
+    """the second shape's construction site (the JNI entry's Java side): it makes the zone once from
+    the zone parameters, the reading once from (speed, units, metric, speedLimit, speedKph) as passed
+    in and the zone, and hands the reading to the method's own flow field (setValue of a state flow)"""
+    cls, method, _proto = v["caller"]
+    where = "%s.%s" % (cls, method)
+    expect(where + " parameters", (ins, tries), (10, 0))
+    this = regs - ins
+    param = {"speed": this + 1, "units": this + 2, "metric": this + 3, "speedLimit": this + 4, "speedKph": this + 5}
+    zone = zone_of(v)
+    expect(where + " makes the zone", [line.split(" ")[-1] for line in text if line.startswith("new-instance")],
+           [zone, v["class"]])
+    expect(where + " zone constructors", [line.split(" ")[-1] for line in text
+                                          if line.startswith("invoke-direct") and "-><init>" in line and line.split(" ")[-1].startswith(zone)],
+           ["%s-><init>%s" % (zone, ZONE_INIT_PROTO)])
+    init = "%s-><init>%s" % (v["class"], init_proto(v))
+    sites = [i for i, line in enumerate(text) if line.startswith("invoke-direct/range") and line.endswith(init)]
+    expect(where + " constructs the reading", len(sites), 1)
+    at = sites[0]
+    first = int(text[at].split("{v")[1].split(".")[0])
+    expect(where + " reading", _writer(text, at, first)[1], "new-instance v%d %s" % (first, v["class"]))
+    reg = first + 1
+    for value in ("speed", "units", "metric", "speedLimit", "speedKph"):
+        # the argument is the parameter's register, untouched, or a move from it made before anything
+        # wrote the parameter's register
+        i, w = _writer(text, at, reg)
+        src = param[value]
+        if w is None:
+            ok = reg == src and not any(_writes(line, src) for line in text[:at])
+        else:
+            ok = w.startswith("move") and w.split(" ")[2] == "v%d" % src and not any(_writes(line, src) for line in text[:i])
+        if not ok:
+            raise Mismatch("%s passes %s from %s, not its parameter v%d" % (where, value, w, src))
+        reg += 2 if value == "speedKph" else 1
+    # the reading goes to the method's own flow: <flow>.setValue(reading), the flow read from this
+    hand = [line for line in text[at + 1:] if line.startswith("invoke-") and "{" in line
+            and "v%d" % first in line.split("{")[1].split("}")[0].split(",")[1:]]
+    expect(where + " hands the reading on", len(hand), 1)
+    if not hand[0].endswith("(Ljava/lang/Object;)V"):
+        raise Mismatch("%s hands the reading to %s, not a setter" % (where, hand[0]))
+    recv = int(hand[0].split("{v")[1].split(",")[0])
+    loads = [line for line in text if line.startswith("iget-object v%d v%d %s->" % (recv, this, cls))]
+    expect(where + " reads its flow", len(loads), 1)
+    expect(where + " stores it in", loads[0].split(" ")[3].split(":")[0], "%s->%s" % (cls, v["caller_flow"]))
+
+
+def check_jni(dex, v):
+    """the second shape's JNI entry (v["jni"].updateSpeedometerJNI) passes everything to the caller"""
+    cd = dex.class_def(v["jni"])
+    if cd is None:
+        return False
+    data = dex.class_data(cd["data"])
+    found = [c for n, p, _a, c in data["direct"] + data["virtual"] if n == JNI_METHOD and p == JNI_PROTO and c]
+    expect("%s.%s%s" % (v["jni"], JNI_METHOD, JNI_PROTO), len(found), 1)
+    regs, ins, tries, units = dex.code(found[0])
+    text = disassemble(dex, units)
+    this = regs - ins
+    if text[:2] == ["const-string v0 'units'", "invoke-static {v%d,v0} %s->%s%s" % ((this + 2,) + v["null_check"])]:
+        text = text[2:]
+    cls, method, proto = v["caller"]
+    expect("%s.%s" % (v["jni"], JNI_METHOD), (ins, tries, text), (10, 0, [
+        "check-cast v%d %s" % (this, cls),
+        "invoke-virtual/range {v%d..v%d} %s->%s%s" % (this, this + 9, cls, method, proto),
+        "return-void"]))
+    return True
+
+
+def check_atl(api_impl, v=None):
+    """ATL's api-impl.jar has ATL_BASE with the constructor and getters the generated class for V
+    calls (an older ATL without them would make the app's reading class fail to load)"""
+    values = values_of(v) if v else VALUES_1
+    want = set([("<init>", BASE_INITS[values])] + [(BASE_GETTERS[k][0], "()" + BASE_GETTERS[k][1]) for k in values])
     with zipfile.ZipFile(api_impl) as z:
         for name in sorted(n for n in z.namelist() if n.startswith("classes") and n.endswith(".dex")):
             dex = Dex(z.read(name))
@@ -333,7 +506,8 @@ def check_atl(api_impl):
             have = set((n, p) for n, p, a, _c in data["direct"] + data["virtual"] if a & 0x1)
             missing = want - have
             if missing:
-                raise Mismatch("%s in %s lacks %s" % (ATL_BASE, api_impl, ", ".join(n + p for n, p in sorted(missing))))
+                raise Mismatch("%s in %s lacks %s (an ATL older than this Waze version's speedometer)"
+                               % (ATL_BASE, api_impl, ", ".join(n + p for n, p in sorted(missing))))
             return
     raise Mismatch("ATL's %s has no %s (an ATL older than the car page's speedometer)" % (api_impl, ATL_BASE))
 
@@ -363,6 +537,7 @@ def dex_list(base):
 def check_dexes(base, dexes, v):
     """the reading class and its construction site of V, checked in the APK's DEXES; raises Mismatch"""
     seen_class = seen_caller = False
+    seen_jni = "jni" not in v
     for _name, dex in dexes:
         if dex.class_def(v["class"]) is not None:
             if seen_class:
@@ -370,10 +545,14 @@ def check_dexes(base, dexes, v):
             seen_class = check_reading_class(dex, v)
         if dex.class_def(v["caller"][0]) is not None:
             seen_caller = check_caller(dex, v)
+        if "jni" in v and dex.class_def(v["jni"]) is not None:
+            seen_jni = check_jni(dex, v)
     if not seen_class:
         raise Mismatch("no dex of %s holds %s" % (base, v["class"]))
     if not seen_caller:
         raise Mismatch("no dex of %s holds %s" % (base, v["caller"][0]))
+    if not seen_jni:
+        raise Mismatch("no dex of %s holds %s" % (base, v["jni"]))
 
 
 def _ref(line, kind):
@@ -387,12 +566,9 @@ def _ref(line, kind):
     return cls, member[:i], member[i:]
 
 
-def derive(dexes, template):
-    """TEMPLATE (a VERIFIED entry) with the names this APK uses: the class the stable construction
-    site (LocationSensorListener.updateSpeedometer) makes, its fields in the order its constructor
-    stores them, its getters by the field each returns, the null check its constructor calls and the
-    flow the construction site hands the reading to. Only names are read here; the checks
-    (check_dexes) then hold the code to the same shape as the template's. Raises Mismatch."""
+def _site_1(dexes, template):
+    """the first shape's construction site, at the template's names (LocationSensorListener.
+    updateSpeedometer, which keeps its name there): (reading class, flow field name, {})"""
     cls, method, proto = template["caller"]
     sites = []
     for _name, dex in dexes:
@@ -404,31 +580,100 @@ def derive(dexes, template):
     if len(sites) != 1:
         raise Mismatch("%s.%s%s found %d times, expected once" % (cls, method, proto, len(sites)))
     dex, code = sites[0]
+    text = disassemble(dex, dex.code(code)[3])
+    if not text or not text[0].startswith("new-instance v0 L") or len(text) < 7:
+        raise Mismatch("%s.%s does not start by making the reading" % (cls, method))
+    flow = _ref(text[6], "field")
+    if flow[0] != cls:
+        raise Mismatch("%s.%s hands the reading to %s, not a field of its own" % (cls, method, flow[0]))
+    return text[0].split(" ")[2], flow[1], {}
+
+
+def _site_2(dexes):
+    """the second shape's construction site, found from the JNI entry (updateSpeedometerJNI keeps its
+    name: Waze's native code calls it by name), whose Java side it calls: (reading class, flow field
+    name, {"jni": the entry's class, "caller": (class, method, proto)})"""
+    entries = []
+    for _name, dex in dexes:
+        for i in range(dex.method_ids_size):
+            c, n, p = dex.method(i)
+            if n != JNI_METHOD or p != JNI_PROTO:
+                continue
+            cd = dex.class_def(c)
+            if cd is None:
+                continue
+            data = dex.class_data(cd["data"])
+            entries += [(dex, c, code) for mn, mp, _a, code in data["direct"] + data["virtual"]
+                        if mn == n and mp == p and code]
+    entries = list({(id(d), c): (d, c, code) for d, c, code in entries}.values())
+    if len(entries) != 1:
+        raise Mismatch("%s%s found %d times, expected once" % (JNI_METHOD, JNI_PROTO, len(entries)))
+    dex, jni, code = entries[0]
+    calls = [_ref(line, "method") for line in disassemble(dex, dex.code(code)[3]) if line.startswith("invoke-virtual")]
+    if len(calls) != 1 or calls[0][2] != JNI_PROTO:
+        raise Mismatch("%s.%s does not pass the reading on in one call" % (jni, JNI_METHOD))
+    cls, method, proto = calls[0]
+    sites = []
+    for _name, d in dexes:
+        cd = d.class_def(cls)
+        if cd is None:
+            continue
+        data = d.class_data(cd["data"])
+        sites += [(d, c) for n, p, _a, c in data["direct"] + data["virtual"] if n == method and p == proto and c]
+    if len(sites) != 1:
+        raise Mismatch("%s.%s%s found %d times, expected once" % (cls, method, proto, len(sites)))
+    d, code = sites[0]
+    regs, ins, _tries, units = d.code(code)
+    text = disassemble(d, units)
+    inits = [line for line in text if line.startswith("invoke-direct/range") and "-><init>(ILjava/lang/String;ZID" in line]
+    if len(inits) != 1:
+        raise Mismatch("%s.%s constructs %d readings, expected one" % (cls, method, len(inits)))
+    reading, _n, init = _ref(inits[0], "method")
+    first = int(inits[0].split("{v")[1].split(".")[0])
+    hand = [line for line in text[text.index(inits[0]) + 1:] if line.startswith("invoke-") and "{" in line
+            and "v%d" % first in line.split("{")[1].split("}")[0].split(",")[1:]]
+    if len(hand) != 1:
+        raise Mismatch("%s.%s hands the reading on %d times, expected once" % (cls, method, len(hand)))
+    recv = int(hand[0].split("{v")[1].split(",")[0])
+    loads = [_ref(line, "field") for line in text if line.startswith("iget-object v%d v%d " % (recv, regs - ins))]
+    if len(loads) != 1 or loads[0][0] != cls:
+        raise Mismatch("%s.%s hands the reading to something not a field of its own" % (cls, method))
+    return reading, loads[0][1], {"jni": jni, "caller": (cls, method, proto)}
+
+
+def derive(dexes, template):
+    """TEMPLATE (a VERIFIED entry) with the names this APK uses: the class the construction site
+    makes (first shape: LocationSensorListener.updateSpeedometer, which keeps its name; second: the
+    method the JNI entry updateSpeedometerJNI calls), its fields in the order its constructor stores
+    them, its getters by the field each returns, the null check its constructor calls and the flow the
+    construction site hands the reading to. Only names are read here; the checks (check_dexes) then
+    hold the code to the same shape as the template's. Raises Mismatch."""
+    values = values_of(template)
+    where = "the speedometer's construction site"
     try:
-        text = disassemble(dex, dex.code(code)[3])
-        if not text or not text[0].startswith("new-instance v0 L") or len(text) < 7:
-            raise Mismatch("%s.%s does not start by making the reading" % (cls, method))
-        reading = text[0].split(" ")[2]
-        flow = _ref(text[6], "field")
-        if flow[0] != cls:
-            raise Mismatch("%s.%s hands the reading to %s, not a field of its own" % (cls, method, flow[0]))
+        if values == VALUES_1:
+            reading, flow, extra = _site_1(dexes, template)
+            where = "%s.%s" % template["caller"][:2]
+        else:
+            reading, flow, extra = _site_2(dexes)
+            where = "%s.%s" % extra["caller"][:2]
         holders = [(d, d.class_def(reading)) for _n, d in dexes if d.class_def(reading) is not None]
         if len(holders) != 1:
             raise Mismatch("%s is defined in %d dexes, expected one" % (reading, len(holders)))
         rdex, cd = holders[0]
         data = rdex.class_data(cd["data"])
-        ctors = [c for n, p, _a, c in data["direct"] if n == "<init>" and p == INIT_PROTO and c]
+        ctors = [(p, c) for n, p, _a, c in data["direct"] if n == "<init>" and c]
         if len(ctors) != 1:
-            raise Mismatch("%s has no constructor %s" % (reading, INIT_PROTO))
-        ctor = disassemble(rdex, rdex.code(ctors[0])[3])
+            raise Mismatch("%s has %d constructors, expected one" % (reading, len(ctors)))
+        ctor = disassemble(rdex, rdex.code(ctors[0][1])[3])
         stores = [_ref(line, "field") for line in ctor if line.startswith("iput")]
-        if len(stores) != 4 or any(s[0] != reading for s in stores):
-            raise Mismatch("%s's constructor stores %d fields, expected its four" % (reading, len(stores)))
+        if len(stores) != len(values) or any(s[0] != reading for s in stores):
+            raise Mismatch("%s's constructor stores %d fields, expected its %d" % (reading, len(stores), len(values)))
         fields = tuple((n, t) for _c, n, t in stores)
         calls = [_ref(line, "method") for line in ctor if line.startswith("invoke-static")]
         if len(calls) != 1:
             raise Mismatch("%s's constructor has %d static calls, expected the null check" % (reading, len(calls)))
-        value_of = {n: value for (n, _t), value in zip(fields, ("speed", "units", "speedLimit", "speedKph"))}
+        value_of = {n: value for (n, _t), value in zip(fields, values)}
         getters = []
         for n, p, _a, c in data["virtual"]:
             if n in ("equals", "hashCode", "toString") or not p.startswith("()") or not c:
@@ -439,12 +684,12 @@ def derive(dexes, template):
                 raise Mismatch("%s.%s%s is not a getter of one of its fields" % (reading, n, p))
             getters.append((n, value_of[got[1]]))
         if sorted(value for _n, value in getters) != sorted(value_of.values()):
-            raise Mismatch("%s's getters return %s, expected each of its four fields once"
-                           % (reading, sorted(value for _n, value in getters)))
+            raise Mismatch("%s's getters return %s, expected each of its %d fields once"
+                           % (reading, sorted(value for _n, value in getters), len(values)))
     except (ValueError, IndexError) as e:  # a line of another form than the template's
-        raise Mismatch("%s.%s or the class it makes is not of the known shape (%s)" % (cls, method, e))
-    return dict(template, **{"class": reading, "fields": fields, "getters": tuple(sorted(getters)),
-                             "null_check": calls[0], "caller_flow": flow[1]})
+        raise Mismatch("%s or the class it makes is not of the known shape (%s)" % (where, e))
+    return dict(template, **dict(extra, **{"class": reading, "fields": fields, "getters": tuple(sorted(getters)),
+                                           "null_check": calls[0], "caller_flow": flow}))
 
 
 def check_any(app_dir):
@@ -528,12 +773,15 @@ def param_types(proto):
 def reading_class_dex(v):
     """A dex with one class: v["class"], public final, extending ATL_BASE, with the constructor of the
     app's class and its getters (each calling ATL_BASE's for the same value); equals, hashCode and
-    toString are ATL_BASE's."""
+    toString are ATL_BASE's. The second shape's zone getter casts ATL_BASE's object back to the app's
+    zone class (ATL_BASE holds exactly what the constructor was given)."""
     cls = v["class"]
-    getters = [(name, value, "()" + BASE_GETTERS[value][1]) for name, value in v["getters"]]
+    base_init, own_init = BASE_INITS[values_of(v)], init_proto(v)
+    # (name, value, the class's proto, ATL_BASE's getter's proto)
+    getters = [(name, value, "()" + _type_of(v, value), "()" + BASE_GETTERS[value][1]) for name, value in v["getters"]]
     # methods: (class, name, proto)
-    methods = [(ATL_BASE, "<init>", INIT_PROTO)] + [(ATL_BASE, BASE_GETTERS[val][0], p) for _n, val, p in getters] \
-        + [(cls, "<init>", INIT_PROTO)] + [(cls, n, p) for n, _val, p in getters]
+    methods = [(ATL_BASE, "<init>", base_init)] + [(ATL_BASE, BASE_GETTERS[val][0], bp) for _n, val, _p, bp in getters] \
+        + [(cls, "<init>", own_init)] + [(cls, n, p) for n, _val, p, _bp in getters]
     protos = sorted(set(p for _c, _n, p in methods))
     types = set([cls, ATL_BASE])
     for p in protos:
@@ -576,8 +824,9 @@ def reading_class_dex(v):
         data += struct.pack("<I", len(params)) + b"".join(struct.pack("<H", tidx[t]) for t in params)
     sections.append((0x1001, len(type_list_off), first))
 
-    # code: the constructor passes its six registers (this, speed, units, speedLimit, speedKph) to
-    # ATL_BASE's; each getter calls ATL_BASE's getter and returns what it returns
+    # code: the constructor passes all its registers (this and its parameters: six in the first shape,
+    # eight in the second) to ATL_BASE's; each getter calls ATL_BASE's getter and returns what it
+    # returns (the zone cast back to the app's class)
     codes = {}
 
     def code_item(regs, ins, outs, insns):
@@ -589,16 +838,21 @@ def reading_class_dex(v):
 
     align(data)
     code_start = here()
-    codes[(cls, "<init>", INIT_PROTO)] = code_item(6, 6, 6, [0x0676, midx[(ATL_BASE, "<init>", INIT_PROTO)], 0x0000, 0x000e])
-    for name, value, proto in getters:
-        base = midx[(ATL_BASE, BASE_GETTERS[value][0], proto)]
+    ins = 1 + sum(2 if t == "D" else 1 for _n, t in v["fields"])
+    # invoke-direct/range {v0..v(ins-1)} ATL_BASE.<init>; return-void
+    codes[(cls, "<init>", own_init)] = code_item(ins, ins, ins, [0x0076 | (ins << 8), midx[(ATL_BASE, "<init>", base_init)],
+                                                                 0x0000, 0x000e])
+    for name, value, proto, base_proto in getters:
+        base = midx[(ATL_BASE, BASE_GETTERS[value][0], base_proto)]
         ret = proto.split(")")[1]
         if ret == "D":
             insns, regs = [0x106e, base, 0x0002, 0x000b, 0x0010], 3  # move-result-wide v0; return-wide v0
-        elif ret == "I":
+        elif ret in ("I", "Z"):
             insns, regs = [0x106e, base, 0x0001, 0x000a, 0x000f], 2  # move-result v0; return v0
-        else:
+        elif ret == base_proto.split(")")[1]:
             insns, regs = [0x106e, base, 0x0001, 0x000c, 0x0011], 2  # move-result-object v0; return-object v0
+        else:  # move-result-object v0; check-cast v0 RET; return-object v0
+            insns, regs = [0x106e, base, 0x0001, 0x000c, 0x001f, tidx[ret], 0x0011], 2
         codes[(cls, name, proto)] = code_item(regs, 1, 1, insns)
     sections.append((0x2001, len(codes), code_start))
 
@@ -611,10 +865,10 @@ def reading_class_dex(v):
 
     # class data: the constructor (direct), the getters (virtual), in method index order
     class_data_off = here()
-    ctor = midx[(cls, "<init>", INIT_PROTO)]
-    virt = sorted(midx[(cls, n, p)] for n, _v, p in getters)
+    ctor = midx[(cls, "<init>", own_init)]
+    virt = sorted(midx[(cls, n, p)] for n, _v, p, _bp in getters)
     data += write_uleb(0) + write_uleb(0) + write_uleb(1) + write_uleb(len(virt))
-    data += write_uleb(ctor) + write_uleb(0x10001) + write_uleb(codes[(cls, "<init>", INIT_PROTO)])
+    data += write_uleb(ctor) + write_uleb(0x10001) + write_uleb(codes[(cls, "<init>", own_init)])
     prev = 0
     for i, m in enumerate(virt):
         data += write_uleb(m - prev if i else m) + write_uleb(0x11) + write_uleb(codes[methods[m]])
@@ -779,7 +1033,7 @@ def main():
         if cmd in ("jar", "check") and len(rest) == (2 if cmd == "jar" else 1):
             vc, vn, v, state = check_any(rest[0])
             if atl:
-                check_atl(atl)
+                check_atl(atl, v)
             dex = reading_class_dex(v)
             print("waze-speedometer: Waze %s (%d, %s): %s and %s.%s as expected; %s extends %s"
                   % (vn, vc, state if state == "verified" else "not verified, may not work",

@@ -24,6 +24,21 @@ spec.loader.exec_module(wp)
 V = wp.VERIFIED_AUTO[1030750]
 
 
+class Versions(unittest.TestCase):
+    def test_5_29_limiter_is_5_28_renamed(self):
+        # 5.29's limiter entry is 5.28's with the class name put in its code, nothing else
+        new, old = wp.VERIFIED_AUTO[1030757], wp.VERIFIED_AUTO[1030752]
+        self.assertEqual(new["class"], "Lcom/waze/br/a;")
+        self.assertEqual(wp._limiter_renamed(new, old["class"]), dict(new, **{"class": old["class"], "code": old["code"]}))
+        self.assertEqual(wp._limiter_renamed(new, old["class"])["code"], old["code"])
+        self.assertFalse(any(old["class"] in t for _r, _i, text in new["code"].values() for t in text))
+        self.assertEqual((new["loop"]["still"], new["loop"]["fast"], new["loop"]["shape"]["methods"]), (33, 17, 3))
+        wp.Dex(wp.limiter_class_dex(new))
+
+    def test_names(self):
+        self.assertEqual(set(wp.VERIFIED_NAMES), set(wp.VERIFIED_AUTO))
+
+
 class LimiterClass(unittest.TestCase):
     def test_dex(self):
         data = wp.limiter_class_dex(V)

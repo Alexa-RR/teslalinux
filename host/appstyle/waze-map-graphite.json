@@ -2,6 +2,7 @@
   "_about": [
     "Waze's map in the car page's Graphite look: neutral grey land, white roads by day and dark roads by night, the route in the theme blue; traffic, pins and reports stay Waze's.",
     "An ATL file overlay manifest (ATL_FILE_OVERLAYS, see the fork's src/api-impl-jni/file_overlays.c). Waze reads its map palette from the Lua files it unpacks into its data folder; ATL serves Waze a copy with these replacements, in memory. The files on disk never change.",
+    "A version that changed a palette file has entries of its own for it, whose 'replace' names the lists that apply, in order (Waze 5.29 added route label outlines: the Graphite lists plus the route-label ones). The launcher uses one entry per file and writes the lists out as one for ATL (mapskin.py effective).",
     "ATL applies it for the (versionCode, sha256 of the original file) pairs under each entry's 'verified'. For another Waze version the launcher adds pairs marked 'unverified' (mapskin.py effective: the verified originals, and the file on disk when every replacement occurs in it once); Settings > Waze interface says 'May not work'.",
     "To check a new Waze version and add it: docs/MAP-COLOURS.md (tools/appstyle/mapskin.py)."
   ],
@@ -88,6 +89,14 @@
       ["alt_color_current = rgb(0x9C86FF)", "alt_color_current = rgb(0x2F64E8)"],
       ["route_preview_unselected_fill = rgb(0xB7BABF)", "route_preview_unselected_fill = rgb(0x4B628F)"],
       ["route_preview_unselected_stroke = rgb(0x90959C)", "route_preview_unselected_stroke = rgb(0x33466B)"]
+    ],
+    "graphite-day-route-labels": [
+      ["labelOutline = rgb(0xF6EFFF)", "labelOutline = rgb(0xEEF4FD)"],
+      ["labelOutline = rgb(0xFCF5FF)", "labelOutline = rgb(0xF5F8FD)"]
+    ],
+    "graphite-night-route-labels": [
+      ["labelOutline = rgb(0x64ADC9)", "labelOutline = rgb(0x5B8FC6)"],
+      ["labelOutline = rgb(0x63C9C3)", "labelOutline = rgb(0x5585BD)"]
     ]
   },
   "overlays": [
@@ -129,6 +138,42 @@
       "verified": [
         {"versionCode": 1030736, "versionName": "5.25.0.1", "sha256": "578ee060acfea249ce9c787f87e1fb8ebaea3c54fbfa629d27f2f1ab6a6b5a9d"},
         {"versionCode": 1030750, "versionName": "5.27.5.0", "sha256": "578ee060acfea249ce9c787f87e1fb8ebaea3c54fbfa629d27f2f1ab6a6b5a9d"}
+      ]
+    },
+    {
+      "name": "waze map, Graphite day (5.29 on)",
+      "package": "com.waze",
+      "path": "waze/skins/default/skin_values.day.lua",
+      "replace": ["graphite-day", "graphite-day-route-labels"],
+      "verified": [
+        {"versionCode": 1030757, "versionName": "5.29.0.0", "sha256": "99cb737c1280d6195d5a708f8c4bf901176f35599e5e3b8f442a12ea0836264d"}
+      ]
+    },
+    {
+      "name": "waze map, Graphite day (experiment skin, 5.29 on)",
+      "package": "com.waze",
+      "path": "waze/skins/default/experiment/skin_values.day.lua",
+      "replace": ["graphite-day", "graphite-day-route-labels"],
+      "verified": [
+        {"versionCode": 1030757, "versionName": "5.29.0.0", "sha256": "1c4b0e0d6356db1eee7ca3671235a0364039b178055bded07bde3e296cef95da"}
+      ]
+    },
+    {
+      "name": "waze map, Graphite night (5.29 on)",
+      "package": "com.waze",
+      "path": "waze/skins/default/skin_values.night.lua",
+      "replace": ["graphite-night", "graphite-night-route-labels"],
+      "verified": [
+        {"versionCode": 1030757, "versionName": "5.29.0.0", "sha256": "2180c17d99e0fdf53a125c7cf4403ef0974cc681e4d2b6f8605ce2b0bcf051e8"}
+      ]
+    },
+    {
+      "name": "waze map, Graphite night (experiment skin, 5.29 on)",
+      "package": "com.waze",
+      "path": "waze/skins/default/experiment/skin_values.night.lua",
+      "replace": ["graphite-night", "graphite-night-route-labels"],
+      "verified": [
+        {"versionCode": 1030757, "versionName": "5.29.0.0", "sha256": "4db001d93934474b3caf5f5a60cc27edbc72caa65f80311f06634dd6377b33f6"}
       ]
     }
   ]

@@ -19,6 +19,18 @@ replaced; each is removed from this list only when the real behavior is in.
 
 ## Deferred (not needed by Waze yet)
 Real work for later, not dropped. Each is a gap no Waze code path reaches today.
+- `android.os.health.SystemHealthManager` (Dec 12, for Waze 5.29's HealthReportDaemon): the power
+  monitor API is AOSP's path without a power stats service (no monitors, readings fail with
+  "Unsupported power monitor"). `takeUidSnapshot`/`takeMyUidSnapshot`/`takeUidSnapshots` and
+  `HealthStats`/`UidHealthStats` are not ported; they need per-uid accounting (CPU from
+  /proc/self/stat, wakelocks, network) collected by the runtime.
+- Waze 5.29 references API 35/36 classes and members ATL lacks, all behind SDK_INT checks today:
+  `ApplicationStartInfo` and `ActivityManager.getHistoricalProcessStartReasons`,
+  `PackageManager$ComponentEnabledSetting` and `setComponentEnabledSettings`,
+  `ProfilingManager`/`ProfilingTrigger`, `VibratorManager`, `VibrationAttributes`,
+  `VibrationEffect.createPredefined`, `Vibrator.vibrate(VibrationEffect[, VibrationAttributes])`,
+  `TextureView.getTransform`, `View.get/setSupplementalDescription`, `Build.SDK_INT_FULL`,
+  `InputStream.readAllBytes`, `Stream.toList/takeWhile/dropWhile/gather` (libcore).
 - OpenGL ES 1 contexts: Debian's Mesa is built without GLES1 (`eglCreateContext` fails with
   `EGL_BAD_ALLOC`, also without ATL); GLES10/GLES11/GL10 apps (a GLSurfaceView renderer that never
   sets a client version) need an ES 1 on ES 2 layer. Not started.

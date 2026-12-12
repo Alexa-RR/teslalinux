@@ -15,6 +15,15 @@ version's.
 
 ## [Unreleased]
 
+### Newer Waze
+
+*Waze 5.28 and 5.29 keep the car page's speedometer, Graphite and the map frame rate.*
+
+- Waze 5.28 and 5.29 report the speed differently (with the unit and average speed zones); the car
+  page's speedometer reads both. 5.29 starts under ATL (it now needs the system health service and
+  the SoC fields of Build). Graphite has its own entries for 5.29, whose map files changed and colour
+  the route labels themselves. The map frame rate setting knows 5.29's frame limiter.
+
 ### Settings on your phone
 
 *Settings > Connections > Your phone.*

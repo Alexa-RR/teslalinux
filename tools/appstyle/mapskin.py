@@ -41,9 +41,17 @@ def load_manifest(path):
 
 
 def replacements(manifest, entry):
+    """the entry's [FROM, TO] pairs: "replace" names a list of "replacements", or is a list of such
+    names (their lists one after the other: a version's palette as an older one's plus what that
+    version added; this tool writes it out as one list for ATL, which reads a name or the pairs
+    themselves), or is the pairs themselves. None when a name is not there."""
     r = entry.get("replace")
+    named = manifest.get("replacements", {})
     if isinstance(r, str):
-        return manifest.get("replacements", {}).get(r)
+        return named.get(r)
+    if isinstance(r, list) and r and all(isinstance(x, str) for x in r):
+        lists = [named.get(x) for x in r]
+        return None if any(not isinstance(x, list) for x in lists) else [p for x in lists for p in x]
     return r
 
 
@@ -126,13 +134,51 @@ def inspect(manifest, data_dir, version_code):
     return rows
 
 
+def _chosen(manifest, entries, data_dir, version_code):
+    """Of ENTRIES (one file's overlays, several when a version changed the file: each with its own
+    replacements and verified originals), the one this start uses. ATL takes the first overlay of a
+    file that lists the running versionCode and serves the app its own file when that one's sha256
+    does not match, so at most one may list it. The first that verifies this version; else the first
+    that lists the file on disk as verified for another version; else, of those whose replacements all
+    occur once in it, the one with the most (a newer version's list holds the older one's); else, the
+    file not unpacked yet, the first."""
+    def listed(e, sha=None, same=True):
+        return any(isinstance(v, dict) and (v.get("versionCode") == version_code) == same
+                   and (sha is None or str(v.get("sha256", "")).lower() == sha) for v in e.get("verified", []))
+    for e in entries:
+        if listed(e):
+            return e
+    try:
+        with open(file_path(data_dir, entries[0]), "rb") as f:
+            orig = f.read()
+    except OSError:
+        return entries[0]
+    sha = hashlib.sha256(orig).hexdigest()
+    for e in entries:
+        if listed(e, sha, same=False):
+            return e
+    fits = [e for e in entries if "contents" in e or (replacements(manifest, e) and transform(orig, replacements(manifest, e))[0] is not None)]
+    if fits:
+        return max(fits, key=lambda e: len(replacements(manifest, e) or ()))
+    return entries[0]
+
+
 def effective(manifest, data_dir, package, version_code, version_name=None):
-    """MANIFEST with pairs added for VERSION_CODE (see `effective` above); returns (the new manifest,
-    one (entry name, what was added) per overlay of PACKAGE)"""
+    """MANIFEST with pairs added for VERSION_CODE (see `effective` above), and every "replace" written
+    as ATL reads it; returns (the new manifest, one (entry name, what was added) per file of PACKAGE)"""
     out = json.loads(json.dumps(manifest))
     report = []
+    files = {}
     for e in out.get("overlays", []):
-        if e.get("package") != package:
+        if e.get("package") == package:
+            files.setdefault(e["path"], []).append(e)
+    chosen = set(id(_chosen(manifest, entries, data_dir, version_code)) for entries in files.values())
+    for e in out.get("overlays", []):
+        if isinstance(e.get("replace"), list) and e["replace"] and all(isinstance(x, str) for x in e["replace"]):
+            r = replacements(manifest, e)
+            if r is not None:
+                e["replace"] = r
+        if e.get("package") != package or id(e) not in chosen:
             continue
         pairs = [v for v in e.get("verified", []) if isinstance(v, dict)]
         have = set(str(v.get("sha256", "")).lower() for v in pairs if v.get("versionCode") == version_code)
@@ -194,7 +240,12 @@ def main():
             print("mapskin: %s: %s" % (name, state), file=sys.stderr)
         return 0
     manifest["overlays"] = [e for e in manifest.get("overlays", []) if e.get("package") == a.package]
-    rows = inspect(manifest, a.data_dir, vc)
+    # a file with several entries (a version that changed it has its own): the one this start uses
+    files = {}
+    for e in manifest["overlays"]:
+        files.setdefault(e["path"], []).append(e)
+    used = set(id(_chosen(manifest, entries, a.data_dir, vc)) for entries in files.values())
+    rows = [r for r in inspect(manifest, a.data_dir, vc) if id(r[0]) in used]
     print("%s versionCode %d%s, manifest %s" % (a.package, vc, " (%s)" % vn if vn else "", a.manifest))
     ok = True
     for e, path, sha, verified, problems, out in rows:
@@ -220,14 +271,15 @@ def main():
         if not vn:
             sys.exit("mapskin: add needs --version-name (e.g. 5.25.0.1)")
         full = load_manifest(a.manifest)
+        # the same entries, in the same order, as manifest["overlays"]
+        same = dict(zip((id(e) for e in manifest["overlays"]),
+                        [fe for fe in full["overlays"] if fe.get("package") == a.package]))
         added = 0
         for e, path, sha, verified, problems, out in rows:
             if sha is None or problems or verified:
                 continue
-            for fe in full["overlays"]:
-                if fe.get("package") == a.package and fe["path"] == e["path"]:
-                    fe.setdefault("verified", []).append({"versionCode": vc, "versionName": vn, "sha256": sha})
-                    added += 1
+            same[id(e)].setdefault("verified", []).append({"versionCode": vc, "versionName": vn, "sha256": sha})
+            added += 1
         with open(a.manifest + ".tmp", "w", encoding="utf-8") as f:
             f.write(dumps(full) + "\n")
         os.replace(a.manifest + ".tmp", a.manifest)
