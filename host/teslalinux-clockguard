@@ -16,6 +16,13 @@ timerfd with TFD_TIMER_CANCEL_ON_SET); when the clock is more than TESLALINUX_CL
 (teslalinux-restart-app). The ordinary corrections of a running clock (slewing) are no change of
 the clock and never wake it.
 
+The sound path the same way: built before a large jump it stayed silent until a restart (Dec 2026:
+the network moved the clock 20 h forward 9 s after PipeWire started; Waze played its prompts, the
+speaker got nothing, restarting Waze did not help). PipeWire waits for the time too
+(teslalinux-pipewire.service) and records the clock it started with (TESLALINUX_AUDIO_CLOCK); when
+the clock moved more than the limit from it, the sound path is restarted (PipeWire, WirePlumber, the
+Pulse layer, the audio service), and the app after it, whose sound went to the old one.
+
   teslalinux-clockguard          run (teslalinux-clockguard.service, as root)
   teslalinux-clockguard check    compare once and print the difference, restart nothing
 """
@@ -27,8 +34,14 @@ import sys
 import time
 
 APP_CLOCK = os.environ.get("TESLALINUX_APP_CLOCK", "/run/tesla/teslalinux-app-clock")
+# the clock the sound server started with (teslalinux-pipewire.service's ExecStartPost): a sound path
+# built before a large jump stayed silent until a restart (Dec 2026, a 20 h jump)
+AUDIO_CLOCK = os.environ.get("TESLALINUX_AUDIO_CLOCK", "/run/tesla/teslalinux-audio-clock")
+AUDIO_UNITS = ["teslalinux-pipewire.service", "teslalinux-wireplumber.service",
+               "teslalinux-pipewire-pulse.service", "teslalinux-audio.service"]
 LIMIT = float(os.environ.get("TESLALINUX_CLOCK_JUMP", "120"))
 RESTART = os.environ.get("TESLALINUX_RESTART_APP", "/usr/local/bin/teslalinux-restart-app")
+SYSTEMCTL = os.environ.get("TESLALINUX_SYSTEMCTL", "systemctl")
 
 CLOCK_REALTIME = 0
 TFD_CLOEXEC = 0o2000000
@@ -58,14 +71,18 @@ def offset_now():
     return time.time() - up
 
 
-def offset_app():
-    """The same for the clock the running app started with, or None (no app started this boot)."""
+def offset_of(path):
+    """The same for a recorded start (the app's, the sound server's), or None (none this boot)."""
     try:
-        with open(APP_CLOCK) as f:
+        with open(path) as f:
             wall, up = (float(x) for x in f.read().split()[:2])
     except (OSError, ValueError):
         return None
     return wall - up
+
+
+def offset_app():
+    return offset_of(APP_CLOCK)
 
 
 def arm(fd):
@@ -84,12 +101,33 @@ def app_state():
         return ""
 
 
+def restart_audio():
+    """the sound path again, in its order (WirePlumber and the Pulse layer bind to PipeWire); the new
+    PipeWire records its start clock again"""
+    try:
+        os.unlink(AUDIO_CLOCK)
+    except OSError:
+        pass
+    r = subprocess.run([SYSTEMCTL, "restart"] + AUDIO_UNITS, capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        log(f"sound path restart failed ({r.returncode}): {(r.stderr or r.stdout).strip()}")
+    return r.returncode == 0
+
+
 def check(act=True):
+    audio_start = offset_of(AUDIO_CLOCK)
+    audio_moved = None if audio_start is None else offset_now() - audio_start
+    audio_restarted = False
+    if act and audio_moved is not None and abs(audio_moved) >= LIMIT:
+        log(f"the clock moved {audio_moved:+.0f} s since the sound server started: restarting the sound path "
+            "(built before the jump, it stays silent)")
+        audio_restarted = restart_audio()
     start = offset_app()
     if start is None:
-        return None
+        return audio_moved
     moved = offset_now() - start
-    if not act or abs(moved) < LIMIT:
+    # the app's sound went to the sound server just restarted: it starts again too
+    if not act or (abs(moved) < LIMIT and not audio_restarted):
         return moved
     state = app_state()
     if state != "active":

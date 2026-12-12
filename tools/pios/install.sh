@@ -689,7 +689,7 @@ step_files() {
   cp -r "$P/host/phase1-pios/etc/." /usr/share/teslalinux/templates/
   install -m 0644 "$P/host/phase1-pios/env" /usr/share/teslalinux/env.template
   for f in teslalinux-render teslalinux-restart-app teslalinux-set-locale teslalinux-set-keyboard teslalinux-set-app-interface teslalinux-network \
-           teslalinux-system-update teslalinux-uplink teslalinux-usb-quirks teslalinux-dexopt teslalinux-set-gpu-speed teslalinux-boottime teslalinux-logs teslalinux-clockguard teslalinux-set-diagnostics teslalinux-diag; do
+           teslalinux-system-update teslalinux-uplink teslalinux-usb-quirks teslalinux-dexopt teslalinux-set-gpu-speed teslalinux-boottime teslalinux-logs teslalinux-clockguard teslalinux-clock-wait teslalinux-set-diagnostics teslalinux-diag; do
     put_file "$P/host/$f" "/usr/local/bin/$f" 0755
   done
   put_file "$P/host/phase1-pios/teslalinux-apply-display" /usr/local/bin/teslalinux-apply-display 0755

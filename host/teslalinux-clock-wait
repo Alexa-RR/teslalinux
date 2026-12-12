@@ -1,0 +1,58 @@
+#!/bin/bash
+# teslalinux-clock-wait: wait for the right time before something that must not start on a wrong clock.
+#
+#   teslalinux-clock-wait [NAME]          wait (NAME, for the log: what waits)
+#   teslalinux-clock-wait --record FILE   write the clock now to FILE: the wall clock and the time since
+#                                         boot, a moment apart (teslalinux-clockguard compares them)
+#
+# A board without a battery clock (RTC) starts with the time it was switched off at (systemd-timesyncd's
+# saved clock), and the network time then moves it forward by however long the car was parked. Waze's
+# own timers then run every tick they missed and it freezes (car CM4, Dec 2026: a 15 h jump), and the
+# sound path built before such a jump stayed silent until a restart (Dec 2026: a 20 h jump, Waze played
+# its prompts and the speaker got nothing). So the sound server (teslalinux-pipewire.service, and with
+# it WirePlumber, the Pulse layer and the audio service) and the app (host/phase1-pios/teslalinux-atl)
+# start once the time is right: the first of the car's time (teslalinux-carkey sets the clock from the
+# car's over Bluetooth and leaves TESLALINUX_CAR_CLOCK_MARK) and systemd-timesyncd's first
+# synchronisation, at most TESLALINUX_CLOCK_WAIT seconds (default 30: no uplink in a garage and no car
+# link must not leave the car without the app; teslalinux-clockguard restarts what started on the wrong
+# clock when it moves later). With a working RTC the clock is right from the start and nothing waits:
+# its time is past the saved clock (a battery that ran flat starts it at 1970 again, behind it).
+# Only with systemd-timesyncd (the Alpine image sets its clock with chrony and an RTC). Never fails.
+set -uo pipefail
+
+# seconds since boot: bash's SECONDS follows the wall clock, which is what moves here
+uptime_s() { local up _; read -r up _ < /proc/uptime; echo "${up%.*}"; }
+
+if [[ "${1:-}" == --record ]]; then
+  f=${2:?a file}
+  printf '%s %s\n' "$(date +%s.%N)" "$(cut -d' ' -f1 /proc/uptime)" > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f" || rm -f "$f.$$"
+  exit 0
+fi
+
+who=${1:-teslalinux}
+cap="${TESLALINUX_CLOCK_WAIT:-30}"
+synced=${TESLALINUX_TIMESYNC_MARK:-/run/systemd/timesync/synchronized}
+car="${TESLALINUX_CAR_CLOCK_MARK:-/run/teslalinux-carkey/clock-from-car}"
+saved=/var/lib/systemd/timesync/clock
+rtc=/sys/class/rtc/rtc0/since_epoch
+
+[[ -e $synced || -e $car ]] && exit 0
+[[ "$cap" =~ ^[0-9]+$ ]] && (( cap > 0 )) || exit 0
+command -v systemctl >/dev/null && systemctl is-active --quiet systemd-timesyncd.service || exit 0
+if [[ -r $rtc ]]; then
+  # (an RTC that lost its time refuses the read: EINVAL)
+  r=$(cat "$rtc" 2>/dev/null) || r=""
+  s=$(stat -c %Y "$saved" 2>/dev/null) || s=0
+  if [[ $r =~ ^[0-9]+$ ]] && (( r >= s )); then exit 0; fi
+fi
+echo "$who: waiting up to ${cap} s for the car's or the network's time (no battery clock)" >&2
+t0=$(uptime_s)
+while (( $(uptime_s) - t0 < cap )) && [[ ! -e $synced && ! -e $car ]]; do sleep 0.25; done
+if [[ -e $car ]]; then
+  echo "$who: clock set from the car's after $(( $(uptime_s) - t0 )) s" >&2
+elif [[ -e $synced ]]; then
+  echo "$who: clock set from the network after $(( $(uptime_s) - t0 )) s" >&2
+else
+  echo "$who: no time from the car or the network after ${cap} s, starting anyway (teslalinux-clockguard restarts it when the clock moves)" >&2
+fi
+exit 0
