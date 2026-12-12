@@ -109,8 +109,6 @@ are compatible with it:
 * `tools/appupdate/device.properties`: from gpapi / Aurora's gplayapi, GPL-3.0-or-later.
 * Fonts in `web/fonts/` (Roboto, Material Icons, shipped with the upstream frontend): Google's open
   font licenses.
-* DM Sans for the optional In-car settings layout is bundled under the
-  [SIL Open Font License 1.1](web/fonts/DM-Sans-OFL.txt).
 
 ## Credits
 

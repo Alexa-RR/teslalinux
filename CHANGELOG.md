@@ -24,13 +24,6 @@ version's.
   the SoC fields of Build). Graphite has its own entries for 5.29, whose map files changed and colour
   the route labels themselves. The map frame rate setting knows 5.29's frame limiter.
 
-### In-car settings
-
-*Choose In-car under Settings > Display > Settings appearance.*
-
-- Controls brings display mode, GPS, route following and sound together. The bell opens Overview.
-  Standard stays the default. The car and phone each remember their own choice.
-
 ### Settings on your phone
 
 *Settings > Connections > Your phone.*

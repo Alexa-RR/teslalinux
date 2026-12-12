@@ -33,23 +33,6 @@
         }
       }
     },
-    "idle": {
-      "$": "TemplateWrapper", "id": "idle-1",
-      "template": {
-        "$": "MapWithContentTemplate",
-        "contentTemplate": {"$": "MapTemplate"},
-        "actionStrip": {"$": "ActionStrip", "actions": [
-          {"$": "Action", "type": 1, "icon": {"$": "CarIcon", "icon": {"$": "IconCompat", "icon": 10, "resName": "saved_outline_24px"}}, "onClickDelegate": {"$cb": 23}},
-          {"$": "Action", "type": 1, "icon": {"$": "CarIcon", "icon": {"$": "IconCompat", "icon": 13, "resName": "icon_outline_search_24px"}}, "onClickDelegate": {"$cb": 24}},
-          {"$": "Action", "type": 1, "icon": {"$": "CarIcon", "icon": {"$": "IconCompat", "icon": 23, "resName": "settings_outline_24px"}}, "onClickDelegate": {"$cb": 25}}
-        ]},
-        "mapController": {"$": "MapController", "mapActionStrip": {"$": "ActionStrip", "actions": [
-          {"$": "Action", "type": 1, "icon": {"$": "CarIcon", "icon": {"$": "IconCompat", "icon": 4}}, "onClickDelegate": {"$cb": 26}},
-          {"$": "Action", "type": 1, "icon": {"$": "CarIcon", "icon": {"$": "IconCompat", "icon": 5}}, "onClickDelegate": {"$cb": 27}},
-          {"$": "Action", "type": 1, "flags": 2, "icon": {"$": "CarIcon", "icon": {"$": "IconCompat", "icon": 9}}, "onClickDelegate": {"$cb": 28}}
-        ]}}
-      }
-    },
     "mapWithList": {
       "$": "TemplateWrapper", "id": "map-1",
       "template": {
@@ -124,8 +107,8 @@
       "template": {
         "$": "NavigationTemplate",
         "actionStrip": {"$": "ActionStrip", "actions": [
-          {"$": "Action", "flags": 2, "type": 1, "enabled": true, "icon": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 13, "resName": "icon_outline_search_30px", "type": 2}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 501}},
-          {"$": "Action", "flags": 2, "type": 1, "enabled": true, "icon": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 14, "resName": "icon_outline_routes_30px", "type": 2}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 502}},
+          {"$": "Action", "flags": 2, "type": 1, "enabled": true, "icon": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 13, "type": 2}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 501}},
+          {"$": "Action", "flags": 2, "type": 1, "enabled": true, "icon": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 14, "type": 2}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 502}},
           {"$": "Action", "flags": 2, "type": 1, "enabled": true, "icon": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 15, "type": 2}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 503}}
         ]},
         "mapActionStrip": {"$": "ActionStrip", "actions": [
@@ -182,8 +165,7 @@
         "searchCallbackDelegate": {"$": "SearchCallbackDelegateImpl", "$cb": 701},
         "itemList": {"$": "ItemList", "items": [
           {"$": "Row", "title": "Categories", "texts": ["Gas, parking, food and more"], "image": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 16, "type": 2}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 711}, "isBrowsable": true},
-          {"$": "Row", "title": "Home", "texts": ["Set your home address"], "image": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 2, "type": 2, "resName": "icon_t2_home_32px"}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 712}},
-          {"$": "Row", "title": "Work", "image": {"$": "CarIcon", "icon": {"$": "IconCompat", "icon": 3, "resName": "icon_t2_work_32px"}}, "onClickDelegate": {"$cb": 715}},
+          {"$": "Row", "title": "Home", "texts": ["Set your home address"], "image": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 2, "type": 2}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 712}},
           {"$": "Row", "title": "Saved places", "texts": ["6 places"], "image": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 10, "type": 2}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 713}, "isBrowsable": true},
           {"$": "Row", "title": "Central Station", "texts": ["Market St 12"], "image": {"$": "CarIcon", "type": 1, "icon": {"$": "IconCompat", "icon": 11, "type": 2}}, "onClickDelegate": {"$": "OnClickDelegateImpl", "$cb": 714}}
         ]}

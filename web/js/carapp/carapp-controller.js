@@ -48,7 +48,8 @@
   // the app's own speedometer stays off on the device in all three.
   const LOOK_SPEEDOMETER_KEY = "teslalinux.carSpeedometer";
   const SPEEDOMETERS = ["both", "limit", "off"];
-  // An explicit choice follows the driver across looks. Otherwise each look has its own default.
+  // where it stands: "bottomRight" (where the app drew its own, the default) or "topLeft" (under
+  // the directions). Kept by this browser, applied at once.
   const LOOK_SPEEDOMETER_POSITION_KEY = "teslalinux.carSpeedometerPosition";
   const SPEEDOMETER_POSITIONS = ["bottomRight", "topLeft"];
 
@@ -158,7 +159,7 @@
       // whether the graphite map palette applies to the installed app (/api/appInterface "mapSkin")
       this.mapSkin = null;
       this.speedometer = readPref(LOOK_SPEEDOMETER_KEY, SPEEDOMETERS, "both");
-      this.speedometerChoice = readPref(LOOK_SPEEDOMETER_POSITION_KEY, SPEEDOMETER_POSITIONS, null);
+      this.speedometerPosition = readPref(LOOK_SPEEDOMETER_POSITION_KEY, SPEEDOMETER_POSITIONS, "bottomRight");
       // whether the device sends the app's speedometer, and the app's sign style and
       // over-the-limit offset (/api/appInterface "speedometerSupport")
       this.speedometerSupport = null;
@@ -449,17 +450,16 @@
       this.applyMapColours();
     }
 
-    get speedometerPosition() {
-      return this.speedometerChoice || (this.lookStyle === "graphite" ? "topLeft" : "bottomRight");
-    }
-
+    /**
+     * The app's speedometer over the map: the latest reading, at the bottom right of the free map
+     * area, or under the directions (the turn card) when chosen.
+     */
     drawSpeedometer() {
       if (!this.speedo) return;
       const support = this.speedometerSupport || {};
       const topLeft = this.speedometerPosition === "topLeft";
       this.speedo.update(support.supported === false ? null : this.speedReading, {
         mode: this.speedometer,
-        templates: this.surfaceEl,
         position: this.speedometerPosition,
         under: topLeft && this.surface.width ? TLCarSpeedometer.underDirections(this.surfaceEl, this.surface.width) : null,
         signStyle: support.signStyle,
@@ -505,8 +505,8 @@
         writePref(LOOK_SPEEDOMETER_KEY, look.speedometer);
         this.drawSpeedometer();
       }
-      if (look && SPEEDOMETER_POSITIONS.indexOf(look.speedometerPosition) >= 0 && look.speedometerPosition !== this.speedometerChoice) {
-        this.speedometerChoice = look.speedometerPosition;
+      if (look && SPEEDOMETER_POSITIONS.indexOf(look.speedometerPosition) >= 0 && look.speedometerPosition !== this.speedometerPosition) {
+        this.speedometerPosition = look.speedometerPosition;
         writePref(LOOK_SPEEDOMETER_POSITION_KEY, look.speedometerPosition);
         this.drawSpeedometer();
       }

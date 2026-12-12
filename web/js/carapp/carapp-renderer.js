@@ -25,7 +25,6 @@
   };
   /** Distance.displayUnit to the unit text (androidx.car.app.model.Distance) */
   const DISTANCE_UNIT = { 1: "m", 2: "km", 3: "km", 4: "mi", 5: "mi", 6: "ft", 7: "yd" };
-  const METRES_PER_UNIT = { 1: 1, 2: 1000, 3: 1000, 4: 1609.344, 5: 1609.344, 6: 0.3048, 7: 0.9144 };
   /**
    * Maneuver types (androidx.car.app.navigation.model.Maneuver) to Material Symbols glyphs
    * (fonts/MaterialSymbolsRounded-car.woff2): for a maneuver without an icon of its own.
@@ -58,20 +57,6 @@
   const DEFAULT_ACTION_MS = 10000;
   /** how long the expanded map actions (zoom, recentre) stay out after the last touch */
   const MAP_ACTIONS_OPEN_MS = 8000;
-  // Resource names travel with the host's icons, unlike their session-specific numeric IDs.
-  // Only move known, tappable actions. Older hosts keep the whole strip.
-  function mapActions(strip, second) {
-    const actions = [...(strip && strip.actions || [])];
-    function take(name) {
-      const i = actions.findIndex((a) => a.onClickDelegate && a.onClickDelegate.$cb !== undefined &&
-        a.enabled !== false && a.isEnabled !== false && !a.title && a.icon && a.icon.icon &&
-        (a.icon.icon.resName || "").split("_").includes(name));
-      return i < 0 ? null : actions.splice(i, 1)[0];
-    }
-    const search = take("search");
-    const other = second === "routes" || search ? take(second) : null;
-    return { search, other, strip: { actions } };
-  }
   /** CarIconSpan alignments (androidx.car.app.model.CarIconSpan) to CSS vertical-align */
   const ICON_SPAN_ALIGN = { 0: "text-bottom", 1: "baseline", 2: "middle" };
 
@@ -690,20 +675,6 @@
       return c;
     }
 
-    /** The idle map's search bar and saved places shortcut open the app's own screens. */
-    navigateCard(search, saved) {
-      const card = this.card("navigate");
-      const button = this.action(search, false);
-      button.appendChild(document.createTextNode("Navigate"));
-      card.appendChild(button);
-      if (saved) {
-        const shortcut = this.action(saved, false);
-        shortcut.setAttribute("aria-label", "Saved places");
-        card.appendChild(shortcut);
-      }
-      return card;
-    }
-
     header(title, headerAction, endActions) {
       const h = document.createElement("div");
       h.className = "carapp-header";
@@ -801,10 +772,6 @@
         selected = this.localSelection.index;
       items.forEach((item, i) => {
         const el = item.$ === "GridItem" ? this.gridItem(item) : this.row(item);
-        if (opts.shortcuts && item.image && item.image.icon &&
-            /^icon_t2_(home|work)_\d+px$/.test(item.image.icon.resName)) {
-          el.classList.add("shortcut");
-        }
         if (list.onSelectedDelegate) {
           el.classList.add("carapp-clickable", "selectable");
           if (selected === i) el.classList.add("selected");
@@ -971,7 +938,7 @@
           break;
         }
         case "SearchTemplate":
-          if (t.itemList) body.appendChild(this.itemList(t.itemList, { shortcuts: this.graphite }));
+          if (t.itemList) body.appendChild(this.itemList(t.itemList));
           break;
         default: {
           const unk = document.createElement("div");
@@ -1176,8 +1143,7 @@
         col.className = "carapp-step-text";
         const dist = document.createElement("div");
         dist.className = "carapp-nav-title";
-        dist.textContent = this.graphite && info.currentDistance && info.currentDistance.displayDistance === 0
-          ? "Now" : this.distance(info.currentDistance);
+        dist.textContent = this.distance(info.currentDistance);
         col.appendChild(dist);
         const cue = document.createElement("div");
         cue.className = "carapp-step-cue";
@@ -1231,8 +1197,8 @@
     }
 
     /** TravelEstimate in the travel estimate card (travel_estimate_view) */
-    travelCard(est, actions) {
-      if (this.graphite) return this.tripCard(est, actions);
+    travelCard(est) {
+      if (this.graphite) return this.tripCard(est);
       const card = this.card("travel");
       if (!est) return card;
       // the travel estimate as car hosts lay it out: the time left large, then the arrival time
@@ -1313,24 +1279,12 @@
       return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0");
     }
 
-    // Waze sends distance remaining, not the original length. The track starts with the
-    // first estimate seen for this leg, including when the page joins a drive in progress.
-    tripTrack(est) {
-      const d = est.remainingDistance;
-      if (!d) return null;
-      const metres = d.displayDistance * METRES_PER_UNIT[d.displayUnit];
-      if (!Number.isFinite(metres) || metres < 0) return null;
-      const key = this.text(this.destinationName) + "\n" + this.text(est.tripText);
-      if (!this.leg || this.leg.key !== key || metres > this.leg.length) this.leg = { key, length: metres };
-      if (!this.leg.length) return null;
-      const track = document.createElement("div");
-      track.className = "carapp-trip-track";
-      track.style.setProperty("--travelled", (100 * (1 - metres / this.leg.length)).toFixed(2) + "%");
-      return track;
-    }
-
-    /** Graphite puts the trip actions beside End Trip, with the destination above them. */
-    tripCard(est, actions) {
+    /**
+     * The graphite look's trip card: the arrival time large at the start, the time and distance
+     * left at the end, and while the app navigates the end-drive control as a text button across
+     * the card's foot (NavigationManagerCallback.onStopNavigation).
+     */
+    tripCard(est) {
       const card = this.card("travel trip");
       if (!est) return card;
       const top = document.createElement("div");
@@ -1347,8 +1301,7 @@
       if (est.remainingTimeSeconds >= 0) {
         const t = document.createElement("b");
         t.textContent = formatDuration(est.remainingTimeSeconds < 60 ? 60 : est.remainingTimeSeconds);
-        const c = est.remainingTimeColor && est.remainingTimeColor.type === 5
-          ? "var(--gr-good)" : this.carColor(est.remainingTimeColor, null);
+        const c = this.carColor(est.remainingTimeColor, null);
         if (c) t.style.color = c;
         rest.appendChild(t);
       }
@@ -1361,35 +1314,14 @@
       }
       top.appendChild(rest);
       card.appendChild(top);
-      let trip = this.tripText(est);
-      if (!trip && this.navigating && this.destinationName) {
-        trip = document.createElement("div");
-        trip.className = "carapp-trip-text";
-        trip.textContent = this.text(this.destinationName);
-        trip.dir = textDir(trip.textContent);
-      }
+      const trip = this.tripText(est);
       if (trip) card.appendChild(trip);
       if (this.navigating) {
-        const track = this.tripTrack(est);
-        if (track) card.appendChild(track);
-        const foot = document.createElement("div");
-        foot.className = "carapp-trip-actions";
-        if (actions.search) {
-          const search = this.action(actions.search, false);
-          search.setAttribute("aria-label", "Search along route");
-          foot.appendChild(search);
-        }
         const end = document.createElement("div");
         end.className = "carapp-trip-end carapp-clickable";
         end.dataset.act = "stop-nav";
-        end.textContent = "End Trip";
-        foot.appendChild(end);
-        if (actions.other) {
-          const routes = this.action(actions.other, false);
-          routes.setAttribute("aria-label", "Alternate routes");
-          foot.appendChild(routes);
-        }
-        card.appendChild(foot);
+        end.textContent = "End drive";
+        card.appendChild(end);
       }
       return card;
     }
@@ -1399,7 +1331,6 @@
     render(wrapper) {
       const t = wrapper && wrapper.template ? wrapper.template : wrapper;
       this.lastWrapper = wrapper;
-      if (!this.navigating) this.leg = null;
       if (t && t.$ === "SearchTemplate" && this.updateSearch(t)) return;
       if (!t) {
         this.root.textContent = "";
@@ -1433,21 +1364,16 @@
       if (!this.navigating) this.lastRouting = null;
       if (this.restricted) layer.classList.add("restricted");
       switch (t.$) {
-        case "NavigationTemplate": {
-          const trip = this.graphite && this.navigating && t.destinationTravelEstimate;
-          const idle = this.graphite && !this.navigating && !t.navigationInfo && !t.destinationTravelEstimate;
-          const actions = trip || idle ? mapActions(t.actionStrip, trip ? "routes" : "saved") : null;
-          if (idle && actions.search) layer.appendChild(this.navigateCard(actions.search, actions.other));
+        case "NavigationTemplate":
           if (t.navigationInfo) {
             layer.appendChild(this.stepsCard(t.navigationInfo));
             if (this.navigating) this.lastRouting = t.navigationInfo;
           }
-          if (t.destinationTravelEstimate) layer.appendChild(this.travelCard(t.destinationTravelEstimate, actions));
-          layer.appendChild(this.actionStrip(actions ? actions.strip : t.actionStrip, "top"));
+          if (t.destinationTravelEstimate) layer.appendChild(this.travelCard(t.destinationTravelEstimate));
+          layer.appendChild(this.actionStrip(t.actionStrip, "top"));
           // over the bare map the zoom and recentre buttons fold into one
           layer.appendChild(this.actionStrip(mapStrip, "map", { fold: true }));
           break;
-        }
         case "MapWithContentTemplate":
         case "MapTemplate":
         case "PlaceListMapTemplate":
@@ -1455,14 +1381,7 @@
         case "RoutePreviewNavigationTemplate": {
           const inner = t.contentTemplate || t;
           // a MapTemplate without a pane is the bare map
-          const bare = (inner.$ === "MapTemplate" || (this.graphite && inner.$ === "MapWithContentTemplate")) &&
-            !inner.pane && !inner.header && !inner.itemList;
-          let strip = t.actionStrip || inner.actionStrip;
-          if (this.graphite && bare && !this.navigating) {
-            const actions = mapActions(strip, "saved");
-            if (actions.search) layer.appendChild(this.navigateCard(actions.search, actions.other));
-            strip = actions.strip;
-          }
+          const bare = inner.$ === "MapTemplate" && !inner.pane && !inner.header && !inner.itemList;
           if (!bare) {
             const card = this.card("content");
             card.appendChild(this.content(inner));
@@ -1470,7 +1389,7 @@
             // while the app navigates, the next turn stays in view as a compact pill
             if (this.navigating && this.lastRouting) layer.appendChild(this.routingPill(this.lastRouting));
           }
-          layer.appendChild(this.actionStrip(strip, "top", { skipIcons: this.headerIcons(inner) }));
+          layer.appendChild(this.actionStrip(t.actionStrip || inner.actionStrip, "top", { skipIcons: this.headerIcons(inner) }));
           layer.appendChild(this.actionStrip(mapStrip, "map", { fold: bare }));
           break;
         }
@@ -1801,22 +1720,11 @@
       let left = margin;
       let top = margin;
       let right = width - margin;
-      let bottom = height - margin;
+      const bottom = height - margin;
       const rootBox = this.root.getBoundingClientRect();
       const scale = rootBox.width / width || 1;
       for (const c of this.root.querySelectorAll(".carapp-card")) {
         const b = c.getBoundingClientRect();
-        // Keep the road centred between Graphite's opposite corners. Reserve the bottom
-        // only if the trip panel reaches into the centre of a smaller display.
-        if (this.graphite && (c.classList.contains("steps") || c.classList.contains("navigate"))) {
-          top = Math.max(top, (b.bottom - rootBox.top) / scale + margin);
-          continue;
-        }
-        if (c.classList.contains("trip")) {
-          if (b.left < rootBox.left + rootBox.width * 0.55 && b.right > rootBox.left + rootBox.width * 0.45)
-            bottom = (b.top - rootBox.top) / scale - margin;
-          continue;
-        }
         if (b.width) left = Math.max(left, (b.right - rootBox.left) / scale + margin);
       }
       // strips standing as columns at the right edge (the map strip; the graphite top strip) narrow
@@ -1830,7 +1738,6 @@
         if (b.height) top = Math.max(top, (b.bottom - rootBox.top) / scale);
       }
       if (right - left < width * 0.25) left = Math.max(margin, right - width * 0.25);
-      if (this.graphite) top = Math.min(top, bottom - height * 0.25);
       return { left: Math.round(left), top: Math.round(top), right: Math.round(right), bottom: Math.round(bottom) };
     }
   }

@@ -70,22 +70,10 @@
       const showLimit = mode !== "off" && limit > 0;
       const visible = !!reading && !!area && (showSpeed || showLimit);
       this.el.classList.toggle("hidden", !visible);
-      const top = opts.position === "topLeft";
-      // On Graphite's open map the number and sign share the left edge with the turn panel.
-      // Lists and search keep the readout in the free map area as usual.
-      const graphite = this.surface.classList.contains("carapp-graphite");
-      const corner = graphite && visible && top && opts.templates &&
-        !opts.templates.querySelector(".carapp-card.content, .carapp-pill");
-      if (opts.templates) {
-        opts.templates.classList.toggle("speed-corner", !!corner);
-        opts.templates.classList.toggle("speed-bottom", graphite && visible && !top);
-      }
-      this.el.classList.toggle("corner", !!corner);
       if (!visible) return;
+      const top = opts.position === "topLeft";
       this.el.classList.toggle("top-left", top);
-      if (corner) {
-        this.el.style.left = this.el.style.top = this.el.style.right = this.el.style.bottom = "";
-      } else if (top) {
+      if (top) {
         const at = opts.under || { left: area.left, top: area.top };
         this.el.style.left = Math.max(0, at.left) + "px";
         this.el.style.top = Math.max(0, at.top) + "px";
