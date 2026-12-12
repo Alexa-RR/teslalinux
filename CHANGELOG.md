@@ -15,6 +15,33 @@ version's.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+teslalinux 1.0: newer Waze, the settings on your phone, and quicker updates and starts.
+
+### Quicker updates
+
+*Settings > Updates.*
+
+- Most updates now download about 2 MB instead of about 60 MB. When the runtime underneath
+  (Android Translation Layer, the compositor, the libraries) is the same, only teslalinux's own
+  files come down. Such an update takes effect by restarting the car's services, in about a
+  second, without restarting the device, unless it changes the hotspot, the sound setup or the
+  system's packages. The update to 1.0 itself is a full one with a restart, as before.
+- A Waze update is compiled in the background while Waze keeps running, so it installs in seconds
+  and starts as quickly as any other time. Installing an app update copies less, and an update
+  that needs no new system packages skips the package manager.
+
+### Quicker starts
+
+*Waze, the sound and the settings page.*
+
+- Waze and the sound wait less for the network's time at start: the time is asked for as soon as a
+  connection passes traffic, and without a connection they share one wait instead of each waiting
+  in turn.
+- The settings page reads the device's state faster.
+- The car's browser keeps the page's files between visits and gets them compressed.
+
 ### Newer Waze
 
 *Waze 5.28 and 5.29 keep the car page's speedometer, Graphite and the map frame rate.*
@@ -37,6 +64,24 @@ version's.
   changed on the car's screen.
 - Made for phones and foldables: the cover screen, the unfolded screen, and half folded (the list of
   settings on one side of the fold, the setting on the other).
+
+### Platform
+
+- Releases carry a payload tarball (`teslalinux-payload-*.tar.zst`: `share/teslalinux` alone) beside
+  the dist, and the MANIFEST names it (`payload_tarball=`) with the runtime's hash
+  (`runtime_sha256=`, every file outside `share/teslalinux` with its mode) and
+  `installer_features=prepare,payload,hotswitch`. `install.sh prepare` builds ART's boot image and
+  the app's code for the new dist while the app runs; a payload update hard-links the runtime from
+  the running dist. `/run/teslalinux/reboot-needed` says whether the install changed what only a
+  restart applies; otherwise `relsystem.py` restarts the car's units in place.
+- `teslalinux-appupdate` precompiles a staged Waze in a private mount namespace (`unshare`) and
+  keeps the result only for the runtime and boot image it was made against.
+- `/api/status` and `/api/network` probe in parallel behind a 3 s cache (`teslalinux-network state`
+  reads LTE and Wi-Fi in one call). Versioned web assets (`?v=<hash>`, `tools/web/prepare-web.py`)
+  are served immutable and precompressed (`gzip_static`).
+- Builds: `NOCLEAN=1` keeps build directories (`vm-deb.sh build --fast`), step stamps include each
+  step's code, `BUILD_PARALLEL=1` runs three tracks (opt-in); `release.yml` caches the built prefix
+  and apt downloads, and can use a prebuilt CI image (`ci-image.yml`, `TL_CI_IMAGE`).
 
 ## [0.9.6] - 2026-12-12
 
@@ -1580,7 +1625,8 @@ Wi-Fi and LTE, Audio, GPS, Language and region, Keyboard and App updates.
   and versionCode, keeps the previous version), `tools/appupdate/` (`tlplay`, `teslalinux-appupdate`).
 - The Alpine image (`tools/image/`, `docs/ALPINE-IMAGE.md`), a second, experimental target.
 
-[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.6...HEAD
+[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.6...v1.0.0
 [0.9.6]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.3...v0.9.4
