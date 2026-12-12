@@ -1248,9 +1248,49 @@ def write_state(st):
     os.replace(tmp, STATE)
 
 
+TIMESYNC_MARK = os.environ.get("TESLALINUX_TIMESYNC_MARK", "/run/systemd/timesync/synchronized")
+# shared with the NetworkManager dispatcher hook (93-teslalinux-clock): the uptime second of the
+# last restart; neither restarts timesyncd again within 10 s of it
+CLOCK_NUDGE_STAMP = "/run/teslalinux-clock-nudge"
+
+
+def nudge_timesyncd():
+    """Ask systemd-timesyncd to sync once an uplink actually passes traffic (e.g. after LTE recovery or
+    when the route settled after NetworkManager's up hook); no-op once synchronized."""
+    if os.path.exists(TIMESYNC_MARK) or not os.path.isdir("/run/systemd/system"):
+        return
+    try:
+        with open("/proc/uptime") as f:
+            now = int(float(f.read().split()[0]))
+    except (OSError, ValueError, IndexError):
+        return
+    try:
+        with open(CLOCK_NUDGE_STAMP) as f:
+            last = int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        last = 0
+    if last and now - last < 10:
+        return
+    try:
+        with open(CLOCK_NUDGE_STAMP, "w") as f:
+            f.write("%d\n" % now)
+    except OSError:
+        pass
+    try:
+        st = subprocess.run(["systemctl", "is-active", "systemd-timesyncd.service"],
+                            capture_output=True, text=True, timeout=3).stdout.strip()
+        if st in ("active", "activating"):
+            subprocess.Popen(["systemctl", "restart", "--no-block", "systemd-timesyncd.service"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        # a busy PID 1 (boot, a daemon-reload) must not take the routing daemon down with it
+        pass
+
+
 def main():
     health = {}  # iface -> {"ok": bool, "streak": +good/-bad, "latencyMs", "lastOk"}
     active, since = None, time.time()
+    was_healthy, nudged_for = False, None
     wpa = Wpa()
     modem = ModemRecovery()
     storage = StorageModeWatch(modem)
@@ -1322,6 +1362,13 @@ def main():
             if ours:
                 clear_route()
             active = None
+        # once when traffic starts to pass (none healthy before, or another uplink carries it), not on
+        # every pass: a restart aborts the query in flight, so with NTP blocked on a link it would never
+        # get an answer, and restarts every few seconds run into systemd's start limit
+        if healthy and (not was_healthy or active != nudged_for):
+            nudge_timesyncd()
+            nudged_for = active
+        was_healthy = bool(healthy)
 
         # the LTE stick: recovery when it has coverage but stays without internet (in a worker thread)
         lte_ifs = [i for i in ranked if kind(i) == "lte"]

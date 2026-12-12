@@ -24,8 +24,8 @@ case "${1:-}" in
     want=$(awk -v n="$(basename "$file")" '$2 == n { print $1 }' "$sums")
     got=$(sha256sum "$file" | cut -d' ' -f1)
     [[ -n "$want" && "$want" == "$got" ]] || { echo "sha256 mismatch" >&2; exit 1; }
-    # teslalinux-dist-<version>-arm64.tar.xz holds teslalinux-dist-<version>/
-    ver=$(basename "$file"); ver=${ver#teslalinux-dist-}; ver=${ver%-arm64.tar.xz}
+    # teslalinux-{dist,payload}-<version>-arm64.tar.xz holds teslalinux-dist-<version>/
+    ver=$(basename "$file"); ver=${ver#teslalinux-dist-}; ver=${ver#teslalinux-payload-}; ver=${ver%-arm64.tar.xz}
     before=$(readlink "$PREFIX" || true)
     mkdir -p "$DISTS/$ver.tmp" && tar -xJf "$file" -C "$DISTS/$ver.tmp" --strip-components=1
     rm -rf "${DISTS:?}/$ver"; mv "$DISTS/$ver.tmp" "$DISTS/$ver"
@@ -36,6 +36,10 @@ case "${1:-}" in
       mkdir -p "$set_dir"; printf '%s\n' "$before" > "$set_dir/dist.before"; printf '# fake\n' > "$set_dir/MANIFEST"
     fi
     rm -f "$PREFIX"; ln -s "$DISTS/$ver" "$PREFIX"
+    if [[ -n "${FAKE_REBOOT_NEEDED:-}" && -n "${RELEASE_UPDATE_REBOOT_NEEDED:-}" ]]; then
+      mkdir -p "$(dirname "$RELEASE_UPDATE_REBOOT_NEEDED")"
+      printf '%s\n' "$FAKE_REBOOT_NEEDED" > "$RELEASE_UPDATE_REBOOT_NEEDED"
+    fi
     [[ "${FAKE_INSTALL_FAIL:-}" == after-switch ]] && { echo "apt-get update failed" >&2; exit 1; }
     exit 0 ;;
   rollback)

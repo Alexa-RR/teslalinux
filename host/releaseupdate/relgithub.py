@@ -25,6 +25,7 @@ REPO_RE = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 # a stable release tag: vMAJOR.MINOR.PATCH (a tag with a pre-release suffix is not offered)
 TAG_RE = re.compile(r"v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})")
 DIST_RE = re.compile(r"teslalinux-dist-[A-Za-z0-9._+-]{1,80}-arm64\.tar\.(zst|xz)")
+PAYLOAD_RE = re.compile(r"teslalinux-payload-[A-Za-z0-9._+-]{1,80}-arm64\.tar\.(zst|xz)")
 SUMS, MANIFEST, INSTALLER = "SHA256SUMS", "MANIFEST", "install.sh"
 MAX_NOTES = 20000
 MAX_TARBALL = int(os.environ.get("RELEASE_UPDATE_MAX_TARBALL", str(1 << 30)))
@@ -103,9 +104,15 @@ def describe(rel):
     if len(tarballs) != 1 or not all(n in assets for n in (SUMS, MANIFEST, INSTALLER)):
         return None
     keep = {n: assets[n] for n in (SUMS, MANIFEST, INSTALLER, tarballs[0])}
-    return {"tag": tag, "publishedAt": rel.get("published_at") if isinstance(rel.get("published_at"), str) else None,
-            "notes": release_notes(rel.get("body")), "tarball": tarballs[0], "assets": keep,
-            "size": sum(keep.values())}
+    payloads = sorted(n for n in assets if PAYLOAD_RE.fullmatch(n))
+    out = {"tag": tag, "publishedAt": rel.get("published_at") if isinstance(rel.get("published_at"), str) else None,
+           "notes": release_notes(rel.get("body")), "tarball": tarballs[0], "assets": keep,
+           "size": sum(keep.values())}
+    if len(payloads) == 1:
+        keep[payloads[0]] = assets[payloads[0]]
+        out["payload"] = payloads[0]
+        out["payloadSize"] = sum(keep[n] for n in (SUMS, MANIFEST, INSTALLER, payloads[0]))
+    return out
 
 
 def latest_stable(releases):
@@ -126,7 +133,7 @@ def newer(tag, installed_tag):
 # ---------------------------------------------------------------------------- download
 
 def asset_url(repo, tag, name):
-    if not REPO_RE.fullmatch(repo) or semver(tag) is None or not (name in (SUMS, MANIFEST, INSTALLER) or DIST_RE.fullmatch(name)):
+    if not REPO_RE.fullmatch(repo) or semver(tag) is None or not (name in (SUMS, MANIFEST, INSTALLER) or DIST_RE.fullmatch(name) or PAYLOAD_RE.fullmatch(name)):
         raise ReleaseError("release", "refusing to fetch %r" % name)
     return "%s/%s/releases/download/%s/%s" % (DOWNLOAD_BASE, repo, tag, name)
 
@@ -184,7 +191,8 @@ def download_file(url, out, size, progress=None, keep_going=None, deadline=None,
     that many bytes. progress(done) is called about once a second; keep_going() returning a reason
     stops the download (the part stays for the next try): ReleaseError("paused", reason). iface:
     the network interface to download through (None: the default route)."""
-    limit = MAX_TARBALL if DIST_RE.fullmatch(os.path.basename(out)) else SMALL_MAX
+    base_name = os.path.basename(out)
+    limit = MAX_TARBALL if (DIST_RE.fullmatch(base_name) or PAYLOAD_RE.fullmatch(base_name)) else SMALL_MAX
     if not isinstance(size, int) or not 0 < size <= limit:
         raise ReleaseError("release", "%s: size %r is not plausible" % (os.path.basename(out), size))
     part = out + ".part"
@@ -295,7 +303,10 @@ def verify_release(d, rel):
         raise ReleaseError("verify", "the MANIFEST is of release %r, not %s" % (man.get("release"), rel["tag"]))
     if man.get("arch") != "arm64":
         raise ReleaseError("verify", "the dist is not for arm64 (arch=%r)" % man.get("arch"))
-    if man.get("tarball") and man["tarball"] != rel["tarball"]:
+    if PAYLOAD_RE.fullmatch(rel["tarball"]):
+        if man.get("payload_tarball") != rel["tarball"]:
+            raise ReleaseError("verify", "the MANIFEST names another payload tarball (%r)" % man.get("payload_tarball"))
+    elif man.get("tarball") and man["tarball"] != rel["tarball"]:
         raise ReleaseError("verify", "the MANIFEST names another tarball (%s)" % man["tarball"])
     if not re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", man.get("version") or ""):
         raise ReleaseError("verify", "the MANIFEST has no valid dist version")

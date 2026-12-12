@@ -11,7 +11,19 @@ AP_IFACE=wlan0
 [ -e /run/systemd/timesync/synchronized ] && exit 0
 case "$ACTION" in
 	up|dhcp4-change|connectivity-change)
-		systemctl is-active --quiet systemd-timesyncd.service && systemctl restart systemd-timesyncd.service >/dev/null 2>&1
+		# back-to-back link/DHCP events (and teslalinux-uplink, which shares the stamp) restart it once
+		# per 10 s, so an NTP query in flight is not aborted over and over
+		STAMP=/run/teslalinux-clock-nudge
+		NOW=$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 0)
+		LAST=$(cat "$STAMP" 2>/dev/null || echo 0)
+		if [ "$NOW" -gt 0 ] && [ $((NOW - LAST)) -lt 10 ]; then
+			exit 0
+		fi
+		printf '%s\n' "$NOW" > "$STAMP" 2>/dev/null || true
+		ts_state=$(systemctl is-active systemd-timesyncd.service 2>/dev/null || true)
+		case "$ts_state" in
+			active|activating) systemctl restart --no-block systemd-timesyncd.service >/dev/null 2>&1 ;;
+		esac
 		;;
 esac
 exit 0

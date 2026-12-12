@@ -75,7 +75,10 @@ var (
 )
 
 const (
-	driveEvery      = 2 * time.Second
+	driveEvery = 2 * time.Second
+	// how long the loop reads faster to confirm the car's clock (two samples 1 s apart); a car
+	// that keeps answering with a stale clock does not keep it at 20 passes a second
+	clockFastFor    = 10 * time.Second
 	locationFast    = time.Second
 	locationSlow    = 5 * time.Second
 	sessionTimeout  = 15 * time.Second
@@ -428,7 +431,7 @@ func notPaired(err error) bool {
 // session keeps the infotainment session and reads until the link drops or the config changes
 func (d *daemon) session(ctx context.Context, car *vehicle.Vehicle, conn *BluezConn) {
 	failures := 0
-	var lastDrive, lastLoc time.Time
+	var lastDrive, lastLoc, clockFastSince time.Time
 	started := false
 	for ctx.Err() == nil {
 		select {
@@ -471,9 +474,23 @@ func (d *daemon) session(ctx context.Context, car *vehicle.Vehicle, conn *BluezC
 		if carGps() || gatesAuto() {
 			locEvery = locationFast
 		}
+		// While acquiring the initial car clock (2 samples >= 1 s apart), take the confirming
+		// read right at 1.05 s instead of waiting driveEvery (2 s) so Waze/PipeWire unblock sooner.
+		wantClock := !d.clock.done && d.clock.prev != nil && clockMark != "" && carClockOn()
+		if !wantClock {
+			clockFastSince = time.Time{}
+		} else if clockFastSince.IsZero() {
+			clockFastSince = now
+		} else if now.Sub(clockFastSince) > clockFastFor {
+			wantClock = false
+		}
+		driveInt := driveEvery
+		if wantClock {
+			driveInt = 1050 * time.Millisecond
+		}
 		var err error
 		did := false
-		if now.Sub(lastDrive) >= driveEvery {
+		if now.Sub(lastDrive) >= driveInt {
 			err = d.readDrive(ctx, car)
 			lastDrive, did = now, true
 		}
@@ -497,10 +514,14 @@ func (d *daemon) session(ctx context.Context, car *vehicle.Vehicle, conn *BluezC
 			}
 			failures = 0
 		}
+		tick := 200 * time.Millisecond
+		if wantClock {
+			tick = 50 * time.Millisecond
+		}
 		select {
 		case <-ctx.Done():
 		case <-conn.Done():
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(tick):
 		}
 	}
 }

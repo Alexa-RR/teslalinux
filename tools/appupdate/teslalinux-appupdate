@@ -54,6 +54,7 @@ past the pin.
 State (read by api.py): /var/lib/teslalinux/appupdate/state.json.
 """
 import fcntl
+import hashlib
 import json
 import os
 import random
@@ -144,6 +145,11 @@ HEALTH_LOG_TAGS = E("APPUPDATE_HEALTH_LOG_TAGS", "*:d")
 HEALTH_ENV = E("APPUPDATE_HEALTH_ENV", "/run/teslalinux/appupdate-health.env")
 HEALTH_MAX_RESTARTS = int(E("APPUPDATE_HEALTH_MAX_RESTARTS", "3"))
 KICK_MIN_AGE = int(E("APPUPDATE_KICK_MIN_AGE", "600"))
+# a failed background precompile of one version under one runtime is not tried again for this long
+# (each try is minutes of ART compiling beside the running app); install compiles it instead
+PRECOMPILE_RETRY_S = int(E("APPUPDATE_PRECOMPILE_RETRY_S", "86400"))
+# free space the background precompile needs beside the running app (Waze's compiled code is ~300 MB)
+PRECOMPILE_MIN_FREE = int(E("APPUPDATE_PRECOMPILE_MIN_FREE_MB", "1024")) << 20
 SERVICE = "teslalinux-appupdate.service"
 
 # source: "apkpure" (automatic, default), "manual" (uploads from the settings page only) or "play"
@@ -692,9 +698,26 @@ def clear_art_cache():
     return n
 
 
-def dir_size(path):
+# regenerable caches only: no_backup is app data Android keeps out of backups (WorkManager's
+# database), not a cache, so a rollback brings it back with the rest
+SNAPSHOT_EXCLUDE = ("cache", "code_cache", "app_webview/Cache", "app_webview/Code Cache")
+
+
+def _snapshot_excluded(rel):
+    rel = rel.replace(os.sep, "/").strip("/")
+    for ex in SNAPSHOT_EXCLUDE:
+        if rel == ex or rel.startswith(ex + "/"):
+            return True
+    return False
+
+
+def dir_size(path, exclude_caches=False):
     total = 0
-    for root, _dirs, files in os.walk(path):
+    for root, dirs, files in os.walk(path):
+        if exclude_caches:
+            rel_root = os.path.relpath(root, path)
+            rel_root = "" if rel_root == "." else rel_root
+            dirs[:] = [d for d in dirs if not _snapshot_excluded(os.path.join(rel_root, d) if rel_root else d)]
         for f in files:
             try:
                 total += os.lstat(os.path.join(root, f)).st_size
@@ -703,21 +726,368 @@ def dir_size(path):
     return total
 
 
+def _copy_tree_keep_owner(src, dst, excluded):
+    """cp -a for a tree, minus the paths excluded(rel) names: modes, times, owners and symlinks kept
+    (the snapshot is renamed back into place on rollback, so it must be the app's own files)."""
+    for root, dirs, files in os.walk(src):
+        rel_root = os.path.relpath(root, src)
+        rel_root = "" if rel_root == "." else rel_root
+        dirs[:] = [d for d in dirs if not excluded(os.path.join(rel_root, d) if rel_root else d)]
+        out_root = os.path.join(dst, rel_root) if rel_root else dst
+        os.makedirs(out_root, exist_ok=True)
+        for name in files + [d for d in dirs if os.path.islink(os.path.join(root, d))]:
+            s_path, d_path = os.path.join(root, name), os.path.join(out_root, name)
+            if os.path.islink(s_path):
+                os.symlink(os.readlink(s_path), d_path)
+            else:
+                shutil.copy2(s_path, d_path)
+            st = os.lstat(s_path)
+            try:
+                os.lchown(d_path, st.st_uid, st.st_gid)
+            except OSError:
+                pass
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+    for root, dirs, _files in os.walk(dst):
+        for d in [root] + [os.path.join(root, x) for x in dirs]:
+            s_path = os.path.join(src, os.path.relpath(d, dst))
+            try:
+                st = os.stat(s_path)
+                shutil.copystat(s_path, d)
+                os.chown(d, st.st_uid, st.st_gid)
+            except OSError:
+                pass
+
+
 def snapshot_data(vc):
     """Copy of the app's data before the update, restored on rollback: a newer app may migrate its
-    databases in a way the old one cannot read. Skipped (and said so) when the disk is too full."""
+    databases in a way the old one cannot read. Skips disposable regenerable caches (cache/, code_cache/,
+    WebView caches) to cut downtime and disk wear. Skipped when the disk is too full."""
     dst = _p("data-before")
     shutil.rmtree(dst, ignore_errors=True)
     if not os.path.isdir(APP_DATA_DIR):
         return None
-    need = dir_size(APP_DATA_DIR)
+    need = dir_size(APP_DATA_DIR, exclude_caches=True)
     free = shutil.disk_usage(STATE_DIR).free
     if need * 1.2 + (512 << 20) > free:
         log("no data snapshot: %d MB of app data, %d MB free" % (need >> 20, free >> 20))
         return None
-    run(["cp", "-a", APP_DATA_DIR, dst], timeout=1800)
+    if shutil.which("rsync"):
+        os.makedirs(dst, exist_ok=True)
+        cmd = ["rsync", "-a"] + ["--exclude=/" + ex for ex in SNAPSHOT_EXCLUDE] + [APP_DATA_DIR.rstrip("/") + "/", dst + "/"]
+        run(cmd, timeout=1800)
+    else:
+        # no rsync (a minimal Alpine): the same set, never copying the caches the space check left out
+        _copy_tree_keep_owner(APP_DATA_DIR, dst, _snapshot_excluded)
     write_json(_p("data-before.json"), {"versionCode": vc, "at": int(time.time()), "bytes": need})
     return dst
+
+
+def _app_home():
+    home = os.environ.get("HOME", "")
+    if os.geteuid() == 0 and APP_USER:
+        import pwd
+        home = pwd.getpwnam(APP_USER).pw_dir
+    return home
+
+
+def _app_uid_gid():
+    if os.geteuid() == 0 and APP_USER:
+        import pwd
+        pw = pwd.getpwnam(APP_USER)
+        return pw.pw_uid, pw.pw_gid
+    return None
+
+
+def _override_dir():
+    return E("APPUPDATE_OVERRIDE_DIR") or os.path.join(_app_home(), ".cache", "teslalinux", "app-overrides")
+
+
+def clear_precompile():
+    shutil.rmtree(_p("pending-precompile"), ignore_errors=True)
+    shutil.rmtree(_p("precompile-work"), ignore_errors=True)
+
+
+def _link_or_copy(src, dst):
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+def _makedirs_owned(path, owner):
+    """makedirs, with every directory it creates given to owner (the app's user): a root-owned
+    directory in the app's cache would keep the app from writing its code there."""
+    missing = []
+    d = os.path.abspath(path)
+    while d and not os.path.isdir(d):
+        missing.append(d)
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    os.makedirs(path, mode=0o755, exist_ok=True)
+    if owner:
+        for d in missing + [os.path.abspath(path)]:
+            try:
+                os.chown(d, *owner)
+            except OSError:
+                pass
+
+
+def _move_file(src, dst, owner=None):
+    _makedirs_owned(os.path.dirname(dst), owner)
+    try:
+        os.replace(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+        try:
+            os.unlink(src)
+        except OSError:
+            pass
+    if owner:
+        try:
+            os.chown(dst, *owner)
+        except OSError:
+            pass
+
+
+def _chown_tree(path, owner):
+    if not owner:
+        return
+    uid, gid = owner
+    for root, dirs, files in os.walk(path):
+        try:
+            os.chown(root, uid, gid)
+        except OSError:
+            pass
+        for name in dirs + files:
+            try:
+                os.lchown(os.path.join(root, name), uid, gid)
+            except OSError:
+                pass
+
+
+def _list_art_base_files(root):
+    out = []
+    if not os.path.isdir(root):
+        return out
+    for dirpath, _dirs, files in os.walk(root):
+        for f in files:
+            if "base" in f:
+                out.append(os.path.relpath(os.path.join(dirpath, f), root))
+    return sorted(out)
+
+
+def _runtime_id():
+    """What the app's compiled code is only valid against: the dist the runtime link names (ART
+    records its real paths), its api-impl.jar (the launcher remakes the override jars when it is
+    newer) and the boot image in ART's cache (install.sh swaps the cache with the dist). A
+    precompile made under another one is thrown away, or the app compiles it all again at its start."""
+    prefix = E("APPUPDATE_ATL_PREFIX", "/opt/teslalinux")
+    parts = [os.path.realpath(prefix)]
+    try:
+        st = os.stat(os.path.join(prefix, "lib/java/dex/android_translation_layer/api-impl.jar"))
+        parts.append("api-impl %d %d" % (st.st_size, st.st_mtime_ns))
+    except OSError:
+        parts.append("api-impl -")
+    boot = []
+    for dirpath, _dirs, files in os.walk(ART_CACHE):
+        for f in files:
+            if f.startswith("boot") or f == ".teslalinux":
+                path = os.path.join(dirpath, f)
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                boot.append("%s %d %d" % (os.path.relpath(path, ART_CACHE), st.st_size, st.st_mtime_ns))
+    parts.extend(sorted(boot))
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+
+
+def precompiled_ready(vc):
+    """True when pending-precompile holds every compiled ART file made for versionCode vc under the
+    runtime and boot image in place now."""
+    meta = read_json(_p("pending-precompile", "meta.json"))
+    if not isinstance(meta, dict) or int(meta.get("versionCode") or 0) != int(vc):
+        return False
+    if meta.get("runtime") != _runtime_id():
+        return False
+    files = meta.get("artFiles") or []
+    root = _p("pending-precompile", "art")
+    return bool(files) and all(os.path.isfile(os.path.join(root, rel)) for rel in files)
+
+
+def _precompile_failed_recently(vc, runtime, now):
+    f = read_json(_p("precompile-failed.json"))
+    return (isinstance(f, dict) and int(f.get("versionCode") or 0) == int(vc) and f.get("runtime") == runtime
+            and now - int(f.get("at") or 0) < PRECOMPILE_RETRY_S)
+
+
+def _precompile_failed(vc, runtime, why):
+    log("background precompile failed (%s); install will compile synchronously" % why)
+    write_json(_p("precompile-failed.json"), {"versionCode": int(vc), "runtime": runtime,
+                                              "at": int(time.time()), "reason": why}, 0o644)
+    return False
+
+
+def precompile_pending(st):
+    """Precompile the staged update (pending/) in the background while the old app keeps running.
+    Uses a private mount namespace (unshare --mount) so ART sees the new APKs at their real final
+    path (<APPS_DIR>/<PKG>) and writes the compiled .oat/.vdex and override jars into a staging
+    directory without touching the running app's live files. Best effort: install_pending() falls
+    back to compile_app() if anything here is unavailable or fails."""
+    pend = st.get("pending")
+    if not pend or not os.path.isfile(_p("pending", "base.apk")):
+        return False
+    if E("APPUPDATE_PRECOMPILE", "1") == "0":
+        return False
+    vc = int(pend["versionCode"])
+    if precompiled_ready(vc):
+        return True
+    launcher = E("APPUPDATE_LAUNCHER", "/usr/local/bin/teslalinux-atl")
+    precompile_cmd = E("APPUPDATE_PRECOMPILE_CMD")  # tests: custom compiler command without Linux unshare
+    if not precompile_cmd:
+        if not launcher or not os.access(launcher, os.X_OK):
+            return False
+        if os.geteuid() != 0 or not shutil.which("unshare"):
+            return False
+        app_target = os.path.join(APPS_DIR, PKG)
+        if not os.path.isdir(app_target) or not os.path.isdir(ART_CACHE):
+            return False
+    runtime = _runtime_id()
+    if _precompile_failed_recently(vc, runtime, int(time.time())):
+        return False
+    shutil.rmtree(_p("pending-precompile"), ignore_errors=True)  # one made under another runtime
+    free = shutil.disk_usage(STATE_DIR).free
+    if free < PRECOMPILE_MIN_FREE:
+        return _precompile_failed(vc, runtime, "%d MB free, needs %d MB beside the running app"
+                                  % (free >> 20, PRECOMPILE_MIN_FREE >> 20))
+    work = _p("precompile-work")
+    shutil.rmtree(work, ignore_errors=True)
+    work_app = os.path.join(work, "app")
+    work_art = os.path.join(work, "art")
+    work_ov = os.path.join(work, "overrides")
+    os.makedirs(work_app, mode=0o755)
+    os.makedirs(work_art, mode=0o755)
+    os.makedirs(work_ov, mode=0o755)
+    owner = _app_uid_gid()
+    try:
+        # stage the exact set install-app.sh will install plus installed.json so teslalinux-atl
+        # computes the new version's override jar names
+        lang = next((q for q in lang_splits() if os.path.isfile(_p("pending", "split_config.%s.apk" % q))), LANG)
+        dens = next((q for q in density_order() if os.path.isfile(_p("pending", "split_config.%s.apk" % q))), DENSITY)
+        want_files = ["base.apk", "split_config.%s.apk" % ABI, "split_config.%s.apk" % dens, "split_config.%s.apk" % lang]
+        for fname in want_files:
+            src = _p("pending", fname)
+            if os.path.isfile(src):
+                _link_or_copy(src, os.path.join(work_app, fname))
+        write_json(os.path.join(work_app, "installed.json"),
+                   {"package": PKG, "versionCode": vc, "versionName": pend.get("versionName") or ""}, 0o644)
+        # reuse existing non-base ART files (boot.art/boot.oat/boot.vdex) via hard links so dalvikvm
+        # does not rebuild the boot image
+        if os.path.isdir(ART_CACHE):
+            for dirpath, _dirs, files in os.walk(ART_CACHE):
+                rel_dir = os.path.relpath(dirpath, ART_CACHE)
+                for f in files:
+                    if "base" in f:
+                        continue
+                    src = os.path.join(dirpath, f)
+                    dst = os.path.join(work_art, f) if rel_dir == "." else os.path.join(work_art, rel_dir, f)
+                    _link_or_copy(src, dst)
+        _chown_tree(work_art, owner)
+        _chown_tree(work_ov, owner)
+        t0 = time.time()
+        if precompile_cmd:
+            env = dict(os.environ, PRECOMPILE_APP_DIR=work_app, PRECOMPILE_ART_DIR=work_art,
+                       PRECOMPILE_OVERRIDES_DIR=work_ov, PRECOMPILE_VERSION_CODE=str(vc))
+            r = subprocess.run([precompile_cmd], env=env, timeout=1800)
+            if r.returncode != 0:
+                return _precompile_failed(vc, runtime, "exit %d" % r.returncode)
+        else:
+            home = _app_home()
+            ov_target = _override_dir()
+            _makedirs_owned(ov_target, owner)
+            app_target = os.path.join(APPS_DIR, PKG)
+            script = (
+                'set -eu; '
+                'mount --bind "$1" "$2"; '
+                'mount --bind "$3" "$4"; '
+                'mount --bind "$5" "$6"; '
+                'shift 6; '
+                'exec "$@"'
+            )
+            inner = as_app_user(["env", "-i", "HOME=%s" % home, "PATH=/usr/bin:/bin",
+                                 "ATL_PREFIX=%s" % E("APPUPDATE_ATL_PREFIX", "/opt/teslalinux"),
+                                 "TESLALINUX_APP_DIR=%s" % app_target, launcher, "--compile"])
+            nice_prefix = ["nice", "-n", "19"]
+            if shutil.which("ionice"):
+                nice_prefix += ["ionice", "-c", "3"]
+            cmd = ["unshare", "--mount", "sh", "-c", script, "appupdate-precompile",
+                   work_app, app_target, work_art, ART_CACHE, work_ov, ov_target] + nice_prefix + inner
+            r = subprocess.run(cmd, timeout=1800)
+            if r.returncode != 0:
+                return _precompile_failed(vc, runtime, "exit %d" % r.returncode)
+        art_files = _list_art_base_files(work_art)
+        if not art_files:
+            return _precompile_failed(vc, runtime, "no compiled code came out")
+        if _runtime_id() != runtime:
+            # the runtime or boot image changed while it compiled: the code is for neither; try again
+            log("background precompile: the runtime changed while it ran; not kept")
+            return False
+        out_dir = _p("pending-precompile")
+        shutil.rmtree(out_dir, ignore_errors=True)
+        out_art = os.path.join(out_dir, "art")
+        out_ov = os.path.join(out_dir, "overrides")
+        os.makedirs(out_art, mode=0o755)
+        os.makedirs(out_ov, mode=0o755)
+        for rel in art_files:
+            _move_file(os.path.join(work_art, rel), os.path.join(out_art, rel), owner=owner)
+        ov_files = []
+        for f in sorted(os.listdir(work_ov)):
+            src = os.path.join(work_ov, f)
+            if os.path.isfile(src):
+                _move_file(src, os.path.join(out_ov, f), owner=owner)
+                ov_files.append(f)
+        write_json(os.path.join(out_dir, "meta.json"),
+                   {"versionCode": vc, "at": int(time.time()), "runtime": runtime, "artFiles": art_files,
+                    "overrideFiles": ov_files}, 0o644)
+        pend["precompiled"] = True
+        log("precompiled Waze %s in background in %d s (%d ART files)" % (pend.get("versionName") or vc, time.time() - t0, len(art_files)))
+        return True
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        return _precompile_failed(vc, runtime, str(e))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def adopt_precompiled(vc):
+    """Move background-precompiled ART files and override jars into place; True on success."""
+    if not precompiled_ready(vc):
+        return False
+    out_art = _p("pending-precompile", "art")
+    out_ov = _p("pending-precompile", "overrides")
+    art_files = read_json(_p("pending-precompile", "meta.json"))["artFiles"]
+    owner = _app_uid_gid()
+    for rel in art_files:
+        _move_file(os.path.join(out_art, rel), os.path.join(ART_CACHE, rel), owner=owner)
+    if os.path.isdir(out_ov):
+        ov_files = [f for f in os.listdir(out_ov) if os.path.isfile(os.path.join(out_ov, f))]
+        if ov_files:
+            ov_dst = _override_dir()
+            _makedirs_owned(ov_dst, owner)
+            keep = set(ov_files)
+            for f in ov_files:
+                _move_file(os.path.join(out_ov, f), os.path.join(ov_dst, f), owner=owner)
+            for f in os.listdir(ov_dst):
+                if f.startswith("com.waze-") and f not in keep:
+                    try:
+                        os.unlink(os.path.join(ov_dst, f))
+                    except OSError:
+                        pass
+    clear_precompile()
+    log("adopted %d precompiled ART files for %s" % (len(art_files), vc))
+    return True
 
 
 def compile_app():
@@ -728,10 +1098,7 @@ def compile_app():
     launcher = E("APPUPDATE_LAUNCHER", "/usr/local/bin/teslalinux-atl")
     if not launcher or not os.access(launcher, os.X_OK):
         return False
-    home = os.environ.get("HOME", "")
-    if os.geteuid() == 0 and APP_USER:
-        import pwd
-        home = pwd.getpwnam(APP_USER).pw_dir
+    home = _app_home()
     cmd = as_app_user(["env", "-i", "HOME=%s" % home, "PATH=/usr/bin:/bin",
                        "ATL_PREFIX=%s" % E("APPUPDATE_ATL_PREFIX", "/opt/teslalinux"),
                        "TESLALINUX_APP_DIR=%s" % os.path.join(APPS_DIR, PKG), launcher, "--compile"])
@@ -756,7 +1123,8 @@ def install_pending(st, now):
                        "--abi", ABI, "--density", dens, "--lang", lang, "--no-restart"])
     run(cmd, timeout=1800)
     n = clear_art_cache()
-    compiled = compile_app()
+    precompiled = adopt_precompiled(pend["versionCode"])
+    compiled = precompiled or compile_app()
     now = int(time.time())  # the health window starts after the compile, with the app's start
     after = installed_info()
     if not after or int(after["versionCode"]) != int(pend["versionCode"]):
@@ -768,6 +1136,7 @@ def install_pending(st, now):
                     "installedAt": int(now), "windowStart": int(now), "dataSnapshot": bool(snap)}
     st["pending"] = None
     shutil.rmtree(_p("pending"), ignore_errors=True)
+    clear_precompile()
     # the first launch logs at a level that shows the health marker (the car's default is *:w)
     os.makedirs(os.path.dirname(HEALTH_ENV), exist_ok=True)
     with open(HEALTH_ENV, "w") as f:
@@ -775,7 +1144,7 @@ def install_pending(st, now):
                 % (HEALTH_MARKER, HEALTH_LOG_TAGS))
     event(st, "installed", "installed %s (%s), was %s; ART cache cleared (%d files)%s; health check next"
           % (after.get("versionName"), after["versionCode"], before["versionCode"] if before else "none", n,
-             ", compiled" if compiled else ""), now)
+             ", precompiled" if precompiled else (", compiled" if compiled else "")), now)
 
 
 def rollback(st, reason, now):
@@ -917,6 +1286,7 @@ def stage_download(st, settings, vc, vn, now, via=None):
         event(st, "verify-failed", "Waze %s (%s) refused: %s" % (vn, vc, facts), now, notice=True)
         return False
     shutil.rmtree(_p("pending"), ignore_errors=True)
+    clear_precompile()
     os.rename(staging, _p("pending"))
     st["pending"] = {"versionCode": vc, "versionName": facts["versionName"], "verifiedAt": int(now), "files": facts["files"],
                      "bytes": res.get("totalBytes")}
@@ -940,6 +1310,7 @@ def cycle(force=False):
     if st.get("pending") and int(st["pending"]["versionCode"]) <= inst_vc:
         st["pending"] = None  # installed by hand meanwhile
         shutil.rmtree(_p("pending"), ignore_errors=True)
+        clear_precompile()
     pin = settings["pinVersionCode"]
     if pin and st.get("wanted") and int(st["wanted"]["versionCode"]) != pin:
         st["wanted"] = None  # chosen before the pin
@@ -948,6 +1319,7 @@ def cycle(force=False):
               % (st["pending"].get("versionName"), pin_label(settings)), now)
         st["pending"] = None
         shutil.rmtree(_p("pending"), ignore_errors=True)
+        clear_precompile()
     if effective_source(settings) == "manual":
         st["wanted"] = None
         if not st.get("pending"):
@@ -1002,6 +1374,10 @@ def cycle(force=False):
 def try_install_when_idle(st):
     if not st.get("pending") or st.get("health"):
         return st
+    # precompile in the background while the old app keeps running (even if the car is connected,
+    # so the eventual swap at idle or next boot takes seconds instead of minutes)
+    if precompile_pending(st):
+        save_state(st)
     idle, why = car_idle()
     now = int(time.time())
     if not idle:
@@ -1017,6 +1393,7 @@ def try_install_when_idle(st):
         event(st, "install-failed", "installing %s failed: %s" % (st["pending"]["versionName"], e), now, notice=True)
         st["pending"] = None
         shutil.rmtree(_p("pending"), ignore_errors=True)
+        clear_precompile()
         app_ctl("start")
         return st
     save_state(st)
@@ -1155,6 +1532,7 @@ def process_upload(st, now):
                            % (name, facts["versionName"], st["pending"].get("versionName")))
                 else:
                     shutil.rmtree(_p("pending"), ignore_errors=True)
+                    clear_precompile()
                     os.makedirs(_p("pending"), mode=0o755)
                     for f in facts["files"]:
                         os.rename(os.path.join(work, f), _p("pending", f))
@@ -1293,6 +1671,7 @@ def cmd_boot():
             event(st, "install-failed", "installing %s at boot failed: %s" % (st["pending"]["versionName"], e), now, notice=True)
             st["pending"] = None
             shutil.rmtree(_p("pending"), ignore_errors=True)
+            clear_precompile()
         save_state(st)
     return 0  # never fail the boot: the app starts with whatever is installed
 

@@ -163,7 +163,7 @@ func findVehicle(ctx context.Context, bus *dbus.Conn, adapter dbus.ObjectPath, n
 				return "", ctx.Err()
 			}
 			return "", fmt.Errorf("the car's Bluetooth (%s) was not seen in %s", name, scanTimeout)
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(200 * time.Millisecond):
 		}
 	}
 }
@@ -242,7 +242,7 @@ func (c *BluezConn) open(ctx context.Context) error {
 		select {
 		case <-rctx.Done():
 			return errors.New("the car's Bluetooth services did not resolve")
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(50 * time.Millisecond):
 		}
 	}
 	if objs, err = managedObjects(ctx, c.bus); err != nil {

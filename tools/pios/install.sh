@@ -71,6 +71,8 @@ TESLA_HOME=/var/lib/tesla
 PREPARED="$STATE_DIR/prepared"
 SELF=/usr/local/sbin/teslalinux
 REBOOT_FLAG=/run/teslalinux/reboot-required
+REBOOT_NEEDED_FILE="${TESLALINUX_REBOOT_NEEDED:-/run/teslalinux/reboot-needed}"
+REBOOT_REQUIRED=0
 # directories that belong to teslalinux as a whole (not tracked file by file)
 OWNED_DIRS=(/usr/share/teslalinux /usr/local/lib/teslalinux /usr/local/share/teslalinux /usr/local/share/doc/teslalinux
   /var/www/teslalinux /var/www/teslalinux-redirect /var/cache/teslalinux)
@@ -189,14 +191,39 @@ track() { # PATH...: keep what is there before this run changes it (once per pat
     fi
   done
 }
+PUT_CHANGED=0
+UNIT_CHANGED=0
+# units whose file or drop-in this run rewrote: unit_set redoes enable for them although they are
+# enabled already (a changed [Install] section moves their links)
+declare -A CHANGED_UNITS=()
 put_file() { # SRC DEST MODE [OWNER:GROUP]: install unless DEST already is exactly that
   local src=$1 dst=$2 mode=$3 own=${4:-root:root}
+  PUT_CHANGED=0
   if [[ -f "$dst" && ! -L "$dst" ]] && cmp -s "$src" "$dst" \
      && [[ "$(stat -c '%a %U:%G' "$dst")" == "$(printf '%o' "$((8#$mode))") $own" ]]; then
     return 0
   fi
+  local existed=0
+  [[ -e "$dst" ]] && existed=1
   track "$dst"
   install -D -m "$mode" -o "${own%%:*}" -g "${own##*:}" "$src" "$dst"
+  PUT_CHANGED=1
+  if [[ "$dst" == /etc/systemd/system/* ]]; then
+    UNIT_CHANGED=1
+    local un=${dst#/etc/systemd/system/}; un=${un%%/*}; CHANGED_UNITS[${un%.d}]=1
+    case "$dst" in
+      /etc/systemd/system/teslalinux-pipewire*|/etc/systemd/system/teslalinux-wireplumber*|/etc/systemd/system/teslalinux-dbus.service|/etc/systemd/system/teslalinux-ap-addr.service|/etc/systemd/system/hostapd*|/etc/systemd/system/dnsmasq*)
+        REBOOT_REQUIRED=1 ;;
+    esac
+    [[ $existed == 0 ]] && REBOOT_REQUIRED=1
+  fi
+  return 0
+}
+reload_units_if_changed() {
+  if [[ $UNIT_CHANGED == 1 ]]; then
+    systemctl daemon-reload
+    UNIT_CHANGED=0
+  fi
 }
 put_text() { # DEST MODE [OWNER:GROUP] < content (a here-document: never at the end of a pipe)
   local t; t=$(mktemp)
@@ -211,12 +238,46 @@ put_str() { # DEST MODE CONTENT [OWNER:GROUP]: CONTENT as printf %b reads it (\n
   rm -f "$t"
 }
 unit_state() { systemctl is-enabled "$1" 2>/dev/null || true; }
-unit_set() { # enable|disable|mask|unmask UNIT...: records each unit's previous state once per run
+unit_set() { # enable|disable|mask|unmask|reenable UNIT...: records each unit's previous state once per run
   local action=$1 u st; shift
+  [[ $# -gt 0 ]] || return 0
+  local target_state=""
+  case "$action" in
+    enable) target_state=enabled ;;
+    disable) target_state=disabled ;;
+    mask) target_state=masked ;;
+  esac
+  if [[ -n "$target_state" ]]; then
+    local -a units=("$@") states=() todo=()
+    local i
+    mapfile -t states < <(systemctl is-enabled "${units[@]}" 2>/dev/null || true)
+    if [[ ${#states[@]} -eq ${#units[@]} ]]; then
+      for i in "${!units[@]}"; do
+        u="${units[$i]}"
+        st="${states[$i]}"
+        [[ "$st" == "$target_state" && -z "${CHANGED_UNITS[$u]:-}" ]] && continue
+        if [[ -z "${UNIT_TRACKED[$u]:-}" ]]; then
+          UNIT_TRACKED[$u]=1
+          ensure_bk
+          printf 'unit\t%s\t%s\n' "$u" "${st:-not-found}" >> "$BK/MANIFEST"
+        fi
+        todo+=("$u")
+      done
+      [[ ${#todo[@]} -eq 0 ]] && return 0
+      if systemctl "$action" "${todo[@]}" >/dev/null 2>&1; then
+        return 0
+      fi
+      for u in "${todo[@]}"; do
+        systemctl "$action" "$u" >/dev/null 2>&1 || warn "systemctl $action $u failed"
+      done
+      return 0
+    fi
+  fi
   for u in "$@"; do
+    st=$(unit_state "$u"); st=${st%%$'\n'*}
+    [[ -n "$target_state" && "$st" == "$target_state" && -z "${CHANGED_UNITS[$u]:-}" ]] && continue
     if [[ -z "${UNIT_TRACKED[$u]:-}" ]]; then
       UNIT_TRACKED[$u]=1
-      st=$(unit_state "$u"); st=${st%%$'\n'*}
       ensure_bk
       printf 'unit\t%s\t%s\n' "$u" "${st:-not-found}" >> "$BK/MANIFEST"
     fi
@@ -252,7 +313,9 @@ inputs() {
     user) echo "-" ;;
     files) hash_paths "$PAYLOAD/host" "$PAYLOAD/services" "$PAYLOAD/tools" ;;
     config) echo "$(hash_paths "$PAYLOAD/host/phase1-pios/env" "$ENVF" "${CONFIG:-/nonexistent}") ${SETS[*]:-}" ;;
-    network) hash_paths "$ENVF" "$PAYLOAD/host/phase1-pios/etc" "$PAYLOAD/host/teslalinux-render" /usr/lib/systemd/system/{hostapd,dnsmasq,nginx}.service ;;
+    # only the templates it renders (teslalinux-render --only net): a change to the web or unit files
+    # beside them does not make an update rewrite the network and wait for a reboot
+    network) hash_paths "$ENVF" "$PAYLOAD"/host/phase1-pios/etc/{hostapd,dnsmasq,nftables}.conf "$PAYLOAD/host/teslalinux-render" /usr/lib/systemd/system/{hostapd,dnsmasq,nginx}.service ;;
     tls) hash_paths "$ENVF" "$PAYLOAD/tls" /usr/local/bin/teslalinux-tls ;;
     web) hash_paths "$ENVF" "$PAYLOAD/web" "$PAYLOAD/host/phase1-pios/etc" /etc/teslalinux/tls ;;
     audio) echo "-" ;;
@@ -454,6 +517,11 @@ resolve_dist() {
   DIST_VERSION=$(sed -n 's/^version=//p' <<<"$man" | head -1)
   [[ "$DIST_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]] || die "bad dist version '$DIST_VERSION'"
   [[ "$(sed -n 's/^arch=//p' <<<"$man" | head -1)" == arm64 ]] || die "the dist is not for arm64"
+  DIST_RUNTIME_SHA=$(sed -n 's/^runtime_sha256=//p' <<<"$man" | head -1)
+  DIST_IS_PAYLOAD=0
+  case "$(basename "$DIST_FILE")" in
+    teslalinux-payload-*.tar.*) DIST_IS_PAYLOAD=1 ;;
+  esac
   DIST_DIR="$DISTS/$DIST_VERSION"
   if [[ -d "$DIST_DIR" && "$(cat "$DIST_DIR/.dist-sha256" 2>/dev/null)" != "$DIST_SHA" ]]; then
     DIST_DIR="$DISTS/$DIST_VERSION-${DIST_SHA:0:8}"
@@ -471,6 +539,8 @@ prep_dir() { printf '%s/%s' "$PREPARED" "$(basename "$1")"; }
 # art_switch FROM TO: /opt/teslalinux moved from dist FROM to dist TO; the cache follows. FROM's is
 # kept beside its prepared set (going back takes it again, with no compiling); TO's, when `prepare`
 # made it while the app ran, comes in; else there is none (step prewarm builds it).
+# (ART's boot image and compiled code name the dist's own path, /opt/teslalinux.d/VERSION/...: a
+# cache is never reused for another dist, even one whose files are the same.)
 art_switch() {
   local from=$1 to=$2 c="$TESLA_HOME/.cache/art" o="$TESLA_HOME/.cache/teslalinux/app-overrides" pf pt d
   # the same dist (a rollback of an install run that changed files only): its cache stays as it is
@@ -543,12 +613,22 @@ cmd_art_build() {
 # the packages DIST's MANIFEST and this installer want that are not installed: downloaded now, so the
 # install's packages step needs no download
 prepare_packages() {
-  local want=() avail=() p
+  local want=() avail_want=() avail=() p
   read -r -a want <<<"$(sed -n 's/^packages=//p' "$DIST_DIR/MANIFEST" 2>/dev/null | head -1) ${RUNTIME_PKGS[*]}"
   for p in "${want[@]}"; do
     case "$p" in *-dev|gcc|gcc-*|g++|g++-*|cpp|openjdk-*|default-jdk*|cage|weston) continue ;; esac
-    dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' || avail+=("$p")
+    avail_want+=("$p")
   done
+  if [[ ${#avail_want[@]} -gt 0 ]]; then
+    declare -A INSTALLED_PKGS=()
+    local pkg st
+    while IFS=$'\t' read -r pkg st; do
+      [[ "$st" == ii* ]] && INSTALLED_PKGS["$pkg"]=1   # db:Status-Abbrev is "ii " (three columns)
+    done < <(dpkg-query -W -f='${Package}\t${db:Status-Abbrev}\n' "${avail_want[@]}" 2>/dev/null || true)
+    for p in "${avail_want[@]}"; do
+      [[ -n "${INSTALLED_PKGS[$p]:-}" ]] || avail+=("$p")
+    done
+  fi
   if [[ ${#avail[@]} -eq 0 ]]; then log "  no packages to add"; return 0; fi
   log "  downloading ${#avail[@]} packages: ${avail[*]}"
   export DEBIAN_FRONTEND=noninteractive
@@ -574,9 +654,11 @@ cmd_prepare() {
   resolve_dist
   cur=$(readlink -f "$PREFIX" 2>/dev/null || true)
   if [[ "$DIST_DIR" == "$cur" ]]; then log "$DIST_DIR is the running release: nothing to prepare"; return 0; fi
-  # the dist (~150 MB), ART's cache (~400 MB) and the kept previous one
-  local free_kb; free_kb=$(df --output=avail -k "$STATE_DIR" | tail -1)
-  (( free_kb > 1500000 )) || die "less than 1.5 GB free on $STATE_DIR: not prepared"
+  # the dist (~150 MB; a payload-only one hard-links the runtime), ART's cache (~400 MB), the kept previous one
+  local free_kb need_kb=1500000
+  [[ "${DIST_IS_PAYLOAD:-0}" == 1 ]] && need_kb=600000
+  free_kb=$(df --output=avail -k "$STATE_DIR" | tail -1)
+  (( free_kb > need_kb )) || die "less than $((need_kb / 1000)) MB free on $STATE_DIR: not prepared"
   unpack_dist
   prepare_packages
   pd=$(prep_dir "$DIST_DIR")
@@ -602,10 +684,23 @@ cmd_prepare() {
 # ================================================================ steps
 unpack_dist() {
   [[ -n "${DIST_FILE:-}" && ! -d "$DIST_DIR" ]] || return 0
-  log "  unpacking into $DIST_DIR"
   local tmp="$DIST_DIR.tmp-$$"
   rm -rf "$tmp"; mkdir -p "$tmp"
-  tar $TAR_Z -xf "$DIST_FILE" -C "$tmp" --strip-components=1 --no-same-owner
+  if [[ "${DIST_IS_PAYLOAD:-0}" == 1 ]]; then
+    local cur cur_rt
+    cur=$(readlink -f "$PREFIX" 2>/dev/null || true)
+    [[ -n "$cur" && -f "$cur/MANIFEST" ]] || die "payload tarball requires an installed dist at $PREFIX"
+    cur_rt=$(sed -n 's/^runtime_sha256=//p' "$cur/MANIFEST" 2>/dev/null | head -1)
+    [[ -n "${DIST_RUNTIME_SHA:-}" && "$cur_rt" == "$DIST_RUNTIME_SHA" ]] \
+      || die "payload tarball runtime ($DIST_RUNTIME_SHA) does not match installed dist (${cur_rt:-none})"
+    log "  unpacking payload into $DIST_DIR (hard-linking unchanged runtime from $cur)"
+    cp -al "$cur/." "$tmp/"
+    rm -rf "$tmp/MANIFEST" "$tmp/.dist-sha256" "$tmp/share/teslalinux"
+    tar $TAR_Z -xf "$DIST_FILE" -C "$tmp" --strip-components=1 --no-same-owner
+  else
+    log "  unpacking into $DIST_DIR"
+    tar $TAR_Z -xf "$DIST_FILE" -C "$tmp" --strip-components=1 --no-same-owner
+  fi
   printf '%s\n' "$DIST_SHA" > "$tmp/.dist-sha256"
   mv "$tmp" "$DIST_DIR"
 }
@@ -660,6 +755,7 @@ step_packages() {
     done
   fi
   if [[ ${#need[@]} -gt 0 ]]; then
+    REBOOT_REQUIRED=1
     # If `prepare` already cached the .debs in /var/cache/apt/archives, install offline without apt-get update.
     log "  installing ${#need[@]} missing package(s): ${need[*]}"
     if ! apt-get install -y -q --no-install-recommends --no-download "${need[@]}" >/dev/null 2>&1; then
@@ -693,6 +789,7 @@ step_packages() {
 }
 
 step_user() {
+  REBOOT_REQUIRED=1
   id tesla >/dev/null 2>&1 || useradd -r -m -d "$TESLA_HOME" -s /usr/sbin/nologin tesla
   usermod -aG video,render,input,audio tesla
   put_str /etc/tmpfiles.d/tesla.conf 0644 'd /run/tesla 0700 tesla tesla -\n'
@@ -762,13 +859,15 @@ step_files() {
   install -m 0644 "$P/tools/apps/apk_verify.py" "$LIB/apps/"
   install -m 0644 "$P/host/local/check.py" "$P/services/display/test/ws-client.py" "$LIB/check/"
   put_str /etc/sudoers.d/teslalinux 0440 'tesla ALL=(root) NOPASSWD: /usr/local/bin/teslalinux-apply-display, /usr/local/bin/teslalinux-restart-app, /usr/local/bin/teslalinux-set-locale, /usr/local/bin/teslalinux-set-keyboard, /usr/local/bin/teslalinux-set-app-interface, /usr/local/bin/teslalinux-network, /usr/local/bin/teslalinux-system-update, /usr/local/bin/teslalinux-set-gpu-speed, /usr/local/bin/teslalinux-set-grok, /usr/local/bin/teslalinux-logs, /usr/local/bin/teslalinux-set-diagnostics\n'
-  visudo -cq -f /etc/sudoers.d/teslalinux || die "sudoers check failed for /etc/sudoers.d/teslalinux"
+  if [[ $PUT_CHANGED == 1 ]]; then visudo -cq -f /etc/sudoers.d/teslalinux || die "sudoers check failed for /etc/sudoers.d/teslalinux"; fi
   for f in "${UNITS[@]}" "${OPTIONAL_UNITS[@]}" teslalinux-tls-fetch.service teslalinux-tls-fetch.timer; do
     put_file "$P/host/phase1-pios/etc/systemd/$f" "/etc/systemd/system/$f" 0644
   done
   put_file "$P/host/phase1-pios/etc/NetworkManager/90-teslalinux-tls" /etc/NetworkManager/dispatcher.d/90-teslalinux-tls 0755
-  # the network time as soon as an uplink is up (the app waits for it: host/phase1-pios/teslalinux-atl)
+  # the network time as soon as an uplink is up (the app waits for it: host/phase1-pios/teslalinux-atl);
+  # retry NTP every 2 s instead of systemd-timesyncd's 30 s default if DNS/routing settles right after link-up
   put_file "$P/host/phase1-pios/etc/NetworkManager/93-teslalinux-clock" /etc/NetworkManager/dispatcher.d/93-teslalinux-clock 0755
+  put_str /etc/systemd/timesyncd.conf.d/teslalinux.conf 0644 '# teslalinux: retry NTP quickly when an uplink comes up before DNS settles\n[Time]\nConnectionRetrySec=2\n'
   # the release updater (docs/SYSTEM-UPDATES.md): the device updates itself to a new release from
   # Settings > Updates; root's state and settings, the API may only ask it to act (sudoers below)
   install -d -m 0755 "$LIB/releaseupdate" /usr/local/share/doc/teslalinux "$STATE_DIR/release-update"
@@ -782,17 +881,17 @@ step_files() {
   put_file "$P/host/phase1-pios/etc/NetworkManager/92-teslalinux-release-update" /etc/NetworkManager/dispatcher.d/92-teslalinux-release-update 0755
   local ru=/usr/local/bin/teslalinux-release-update
   put_str /etc/sudoers.d/teslalinux-release-update 0440 "tesla ALL=(root) NOPASSWD: $ru check, $ru download, $ru download --metered, $ru install-now, $ru go-back, $ru auto on, $ru auto off\n"
-  visudo -cq -f /etc/sudoers.d/teslalinux-release-update || die "sudoers check failed for /etc/sudoers.d/teslalinux-release-update"
+  if [[ $PUT_CHANGED == 1 ]]; then visudo -cq -f /etc/sudoers.d/teslalinux-release-update || die "sudoers check failed for /etc/sudoers.d/teslalinux-release-update"; fi
   # the apps may scan for Bluetooth LE advertisements through bluetoothd, nothing else (the file says why)
   put_file "$P/host/phase1-pios/etc/dbus-1/teslalinux-bluetooth.conf" /etc/dbus-1/system.d/teslalinux-bluetooth.conf 0644
-  systemctl reload dbus.service >/dev/null 2>&1 || true
+  if [[ $PUT_CHANGED == 1 ]]; then systemctl reload dbus.service >/dev/null 2>&1 || true; fi
   for f in "$P"/host/phase1-pios/etc/usb_modeswitch.d/*; do
     put_file "$f" "/etc/usb_modeswitch.d/$(basename "$f")" 0644
   done
   # this script, for doctor / status / rollback / uninstall
   put_file "$P/tools/pios/install.sh" "$SELF" 0755
   [[ -f /etc/teslalinux/build-time ]] || date +%s > /etc/teslalinux/build-time
-  systemctl daemon-reload
+  reload_units_if_changed
 }
 
 step_config() {
@@ -899,6 +998,7 @@ nm_ipv6_off() { # FILE...
 }
 
 step_network() {
+  REBOOT_REQUIRED=1
   local ap sub
   ap=$(cfg AP_IFACE); sub=$(cfg AP_SUBNET)
   track /etc/hostapd/hostapd.conf /etc/dnsmasq.conf /etc/nftables.conf
@@ -1004,7 +1104,7 @@ PY
   put_str /etc/systemd/system/hostapd.service.d/teslalinux.conf 0644 '[Unit]\nAfter=teslalinux-ap-addr.service\nWants=teslalinux-ap-addr.service\n[Service]\nRestart=always\nRestartSec=1\n'
   # LTE: ModemManager off the critical path
   put_str /etc/systemd/system/ModemManager.service.d/teslalinux.conf 0644 '[Unit]\nAfter=hostapd.service nginx.service\n'
-  systemctl daemon-reload
+  reload_units_if_changed
 }
 
 step_tls() {
@@ -1029,6 +1129,10 @@ step_web() {
   local f
   install -d /var/www/teslalinux
   rsync -a --delete "$PAYLOAD/web/" /var/www/teslalinux/
+  # stamp ?v=<hash> and precompress .gz when installing from an unstamped repo checkout (no-op if pack-dist.sh already did it)
+  if [[ -f "$PAYLOAD/tools/web/prepare-web.py" && ! -f /var/www/teslalinux/js/core/app.js.gz ]]; then
+    python3 "$PAYLOAD/tools/web/prepare-web.py" /var/www/teslalinux >/dev/null || warn "prepare-web.py failed; serving uncompressed assets"
+  fi
   track /etc/nginx/sites-available/teslalinux /etc/nginx/sites-enabled/teslalinux /etc/nginx/sites-enabled/default /etc/teslalinux/display.env
   for f in teslalinux-tls.inc teslalinux-mime.inc teslalinux-static.inc teslalinux-app.inc teslalinux-nocache.inc teslalinux-api.inc teslalinux-ws.inc; do
     track "/etc/nginx/$f"
@@ -1039,11 +1143,12 @@ step_web() {
   local nginx_out
   nginx_out=$(nginx -t 2>&1) || { printf '%s\n' "$nginx_out" | sed 's/^/  /'; die "nginx -t failed"; }
   printf '%s\n' "$nginx_out" | sed 's/^/  /'
-  systemctl daemon-reload
+  reload_units_if_changed
   systemctl restart nginx
 }
 
 step_audio() {
+  REBOOT_REQUIRED=1
   # the sink the app plays into (the default sink); its sound goes to the car (audio.py records its
   # monitor for the car page's stream), hence the form factor: ATL's AudioManager reports it as the
   # car's audio bus (AudioDeviceInfo.TYPE_BUS)
@@ -1099,9 +1204,9 @@ step_display() {
   # the test VM's software-rendering drop-ins (tools/debian/carstack.sh --vm) never belong on a Pi
   local f
   for f in /etc/systemd/system/tacomp.service.d/50-vm.conf /etc/systemd/system/teslalinux-atl.service.d/50-vm.conf; do
-    if [[ -e "$f" ]]; then track "$f"; rm -f "$f"; fi
+    if [[ -e "$f" ]]; then track "$f"; rm -f "$f"; UNIT_CHANGED=1; fi
   done
-  systemctl daemon-reload
+  reload_units_if_changed
 }
 
 step_appupdate() {
@@ -1114,6 +1219,7 @@ step_appupdate() {
     track "$f"
   done
   sh "$PAYLOAD/tools/appupdate/install.sh" --tlplay "$tl" --no-enable
+  UNIT_CHANGED=1
   # a first install has no installed app to compare the signer with: Waze's is pinned
   put_str /etc/teslalinux/appupdate.env 0644 "# teslalinux install: the signing certificate a first Waze install must have\nAPPUPDATE_FIRST_SIGNER=$WAZE_SIGNER\n"
   # the update source (the settings page changes it later): APKPure when asked for or when there is
@@ -1264,14 +1370,24 @@ step_prewarm() {
 }
 
 step_trim() {
+  REBOOT_REQUIRED=1
   # off the boot path; disabled, not stopped (this session may depend on some of them until the reboot)
   # (bluetooth.service and hciuart.service stay: Waze's tunnel beacons need bluetoothd, step_enable)
-  local u units=()
-  for u in NetworkManager-wait-online.service systemd-networkd-wait-online.service apt-daily.timer apt-daily-upgrade.timer \
-           man-db.timer e2scrub_all.timer rpi-eeprom-update.service raspi-config.service avahi-daemon.service avahi-daemon.socket \
-           triggerhappy.service triggerhappy.socket cups.service cups.socket serial-getty@ttyS0.service; do
-    [[ "$(unit_state "$u")" == enabled ]] && units+=("$u")
-  done
+  local trim_units=(NetworkManager-wait-online.service systemd-networkd-wait-online.service apt-daily.timer apt-daily-upgrade.timer
+           man-db.timer e2scrub_all.timer rpi-eeprom-update.service raspi-config.service avahi-daemon.service avahi-daemon.socket
+           triggerhappy.service triggerhappy.socket cups.service cups.socket serial-getty@ttyS0.service)
+  local -a trim_states=() units=()
+  local i u
+  mapfile -t trim_states < <(systemctl is-enabled "${trim_units[@]}" 2>/dev/null || true)
+  if [[ ${#trim_states[@]} -eq ${#trim_units[@]} ]]; then
+    for i in "${!trim_units[@]}"; do
+      [[ "${trim_states[$i]}" == enabled ]] && units+=("${trim_units[$i]}")
+    done
+  else
+    for u in "${trim_units[@]}"; do
+      [[ "$(unit_state "$u")" == enabled ]] && units+=("$u")
+    done
+  fi
   [[ ${#units[@]} -eq 0 ]] || unit_set disable "${units[@]}"
   # cloud-init (Raspberry Pi Imager's first-boot settings) has done its work by now
   if [[ -d /etc/cloud && ! -e /etc/cloud/cloud-init.disabled ]]; then track /etc/cloud/cloud-init.disabled; touch /etc/cloud/cloud-init.disabled; fi
@@ -1323,7 +1439,7 @@ ExecStart=/bin/sh -c 'for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_g
 [Install]
 WantedBy=sysinit.target
 EOF
-  systemctl daemon-reload
+  reload_units_if_changed
 }
 
 # the boot partition is FAT: no owners or modes to set, the file is rewritten in place
@@ -1332,6 +1448,7 @@ put_boot() { # SRC DEST
   track "$2"
   cat "$1" > "$2"
   sync "$2" 2>/dev/null || sync
+  REBOOT_REQUIRED=1
 }
 step_boot() {
   local bd cfgf cmdf rtc block tmp
@@ -1390,10 +1507,14 @@ enable_uart=0"
 }
 
 step_enable() {
-  systemctl daemon-reload
-  systemctl unmask hostapd >/dev/null 2>&1 || true
-  # reenable: an earlier install linked the address unit into sysinit.target, before wlan0 exists
-  unit_set reenable teslalinux-ap-addr.service
+  reload_units_if_changed
+  if [[ -L /etc/systemd/system/hostapd.service && "$(readlink /etc/systemd/system/hostapd.service 2>/dev/null)" == /dev/null ]]; then
+    systemctl unmask hostapd >/dev/null 2>&1 || true
+  fi
+  # reenable only when an earlier install left the sysinit.target link, or the unit is not yet enabled
+  if [[ -L /etc/systemd/system/sysinit.target.wants/teslalinux-ap-addr.service ]] || [[ "$(unit_state teslalinux-ap-addr.service)" != enabled ]]; then
+    unit_set reenable teslalinux-ap-addr.service
+  fi
   local en=(hostapd.service dnsmasq.service nftables.service NetworkManager.service
     ModemManager.service nginx.service systemd-timesyncd.service "${UNITS[@]}"
     teslalinux-appupdate.timer teslalinux-appupdate-boot.service teslalinux-appupdate-health.service
@@ -1415,8 +1536,9 @@ step_enable() {
   # an earlier provisioning's certificate daemon unit; the timer replaces it
   if [[ -f /etc/systemd/system/teslalinux-tls.service ]]; then
     unit_set disable teslalinux-tls.service; track /etc/systemd/system/teslalinux-tls.service; rm -f /etc/systemd/system/teslalinux-tls.service
+    UNIT_CHANGED=1
   fi
-  systemctl daemon-reload
+  reload_units_if_changed
 }
 
 summary() {
@@ -1475,6 +1597,8 @@ cmd_install() {
   run_step boot
   run_step enable
   mkdir -p "$(dirname "$REBOOT_FLAG")"; touch "$REBOOT_FLAG"
+  mkdir -p "$(dirname "$REBOOT_NEEDED_FILE")"
+  printf '%s\n' "$REBOOT_REQUIRED" > "$REBOOT_NEEDED_FILE"
   log "static health check"
   doctor_static || true
   summary

@@ -35,9 +35,16 @@ with open(os.path.join(TMP, "appupdate-state.json"), "w") as f:
                "lastResult": "dispenser-unavailable", "serverUnavailableSince": 1700000000,
                "notices": [{"at": 1, "text": "rolled back"}], "history": [{"secret": "no"}]}, f)
 NETWORK_LOG = os.path.join(TMP, "network.log")
+STATE_LOG = os.path.join(TMP, "network-state.log")
 with open(os.path.join(TMP, "network"), "w") as f:
-    # apply: keep the arguments and the request; lte-state: answer like the real one
-    f.write('#!/bin/sh\nif [ "$1" = lte-state ]; then echo \'{"apn": "internet", "user": "", "roaming": false, "enabled": true, '
+    # apply: keep the arguments and the request; state, lte-state, wifi-state: answer like the real
+    # one (state is both in one, counted in STATE_LOG; NETWORK_STUB_NO_STATE=1: an older helper)
+    f.write('#!/bin/sh\nif [ "$1" = state ] && [ -z "$NETWORK_STUB_NO_STATE" ]; then echo state >> "%s"; '
+            'echo \'{"lte": {"apn": "internet", "user": "", "roaming": false, "enabled": true, "passwordSet": false, '
+            '"managed": true}, "wifi": {"enabled": true, "prefer": "lte", "iface": "wlan1", "present": true, '
+            '"networks": [{"ssid": "Home", "hidden": false, "open": false}]}}\'; exit 0; fi\n' % STATE_LOG +
+            'if [ "$1" = state ]; then echo "usage: teslalinux-network ..." >&2; exit 2; fi\n'
+            'if [ "$1" = lte-state ]; then echo \'{"apn": "internet", "user": "", "roaming": false, "enabled": true, '
             '"passwordSet": false, "managed": true}\'; exit 0; fi\n'
             'if [ "$1" = wifi-state ]; then echo \'{"enabled": true, "prefer": "lte", "iface": "wlan1", "present": true, '
             '"networks": [{"ssid": "Home", "hidden": false, "open": false}]}\'; exit 0; fi\n'
@@ -925,15 +932,53 @@ class Settings(unittest.TestCase):
         finally:
             os.remove(path)
 
+    def test_network_state_older_helper(self):
+        # a helper without "state": lte-state and wifi-state, the same answer
+        api.invalidate_status_caches()
+        os.environ["NETWORK_STUB_NO_STATE"] = "1"
+        try:
+            lte, wifi = api._fetch_network_states()
+        finally:
+            os.environ.pop("NETWORK_STUB_NO_STATE", None)
+            api.invalidate_status_caches()
+        self.assertEqual(lte["apn"], "internet")
+        self.assertEqual(wifi["networks"][0]["ssid"], "Home")
+
+    def test_network_cache_not_stored_across_a_change(self):
+        # a change while the probe runs: what it read before is returned once, never cached
+        api.invalidate_status_caches()
+        orig = api._run
+
+        def run_then_change(*a, **k):
+            out = orig(*a, **k)
+            api.invalidate_status_caches()
+            return out
+        api._run = run_then_change
+        try:
+            api._fetch_network_states()
+        finally:
+            api._run = orig
+        self.assertEqual(api._network_cache["at"], 0.0)
+
     def test_network(self):
         st = json.loads(call("network")[2])
         self.assertEqual(st["hotspot"]["ssid"], "Teslalinux")
         self.assertNotIn("psk", st["hotspot"])  # the password never leaves the device
         self.assertEqual(st["lte"]["apn"], "internet")
+        self.assertEqual(st["wifi"]["networks"][0]["ssid"], "Home")
+        # second call within TTL hits cache without re-invoking teslalinux-network
+        with open(STATE_LOG) as f:
+            runs = len(f.read().split())
+        st2 = json.loads(call("network")[2])
+        self.assertEqual(st2["lte"]["apn"], "internet")
+        with open(STATE_LOG) as f:
+            self.assertEqual(len(f.read().split()), runs)
         req = {"when": "boot", "hotspot": {"ssid": "Car", "psk": "longenough", "country": "DE"},
                "lte": {"apn": "web.vodafone.de", "roaming": True}}
         code, _h, body = call("network", "POST", json.dumps(req), "application/json")
         self.assertEqual((code, json.loads(body)["ok"]), (200, True))
+        # POST /api/network invalidates the cache immediately
+        self.assertEqual(api._network_cache["at"], 0.0)
         with open(NETWORK_LOG) as f:
             log = f.read()
         self.assertIn("apply boot", log)

@@ -376,17 +376,22 @@ def apply_wifi(ops):
         die("NetworkManager refused the Wi-Fi profile (%s)" % ((e.stderr or "").strip() or e))
 
 
-def cmd_wifi_state():
+def _wifi_state_dict(managed=None):
     cfg = read_wifi()
     iface = wifi_iface(cfg)
-    managed = nm_running()
+    if managed is None:
+        managed = nm_running()
     # NetworkManager's state of the card: "connecting" also while it joins a network by itself
     card = nm_device_state(iface)[0] if managed and iface else None
-    print(json.dumps({"enabled": cfg["enabled"], "prefer": cfg["prefer"], "iface": iface, "present": bool(iface),
-                      "apIface": ap_iface(), "managed": managed, "cardState": card,
-                      "networks": [{"ssid": n["ssid"], "hidden": bool(n.get("hidden")), "open": not n.get("psk"),
-                                    "keyOnly": bool(n.get("psk")) and not n.get("passphrase")}
-                                   for n in cfg["networks"]]}))
+    return {"enabled": cfg["enabled"], "prefer": cfg["prefer"], "iface": iface, "present": bool(iface),
+            "apIface": ap_iface(), "managed": managed, "cardState": card,
+            "networks": [{"ssid": n["ssid"], "hidden": bool(n.get("hidden")), "open": not n.get("psk"),
+                          "keyOnly": bool(n.get("psk")) and not n.get("passphrase")}
+                         for n in cfg["networks"]]}
+
+
+def cmd_wifi_state():
+    print(json.dumps(_wifi_state_dict()))
 
 
 def _iw_unescape(s):
@@ -693,11 +698,21 @@ def cmd_apply(when):
     print("ok")
 
 
-def cmd_lte_state():
+def _lte_state_dict(managed=None):
     st = read_lte()
     st["passwordSet"] = bool(st.pop("password"))
-    st["managed"] = nm_running()
-    print(json.dumps(st))
+    st["managed"] = nm_running() if managed is None else managed
+    return st
+
+
+def cmd_lte_state():
+    print(json.dumps(_lte_state_dict()))
+
+
+def cmd_state():
+    """Both lte-state and wifi-state in one process (shares nm_running() check)."""
+    managed = nm_running()
+    print(json.dumps({"lte": _lte_state_dict(managed=managed), "wifi": _wifi_state_dict(managed=managed)}))
 
 
 def main():
@@ -706,6 +721,8 @@ def main():
     args = sys.argv[1:]
     if len(args) == 2 and args[0] == "apply":
         return cmd_apply(args[1])
+    if args == ["state"]:
+        return cmd_state()
     if args == ["lte-state"]:
         return cmd_lte_state()
     if args == ["wifi-state"]:
@@ -716,7 +733,7 @@ def main():
         return cmd_wifi_connect()
     if len(args) == 2 and args[0] == "wifi-connect-run":  # the detached attempt wifi-connect starts
         return cmd_wifi_connect_run(args[1])
-    die("usage: teslalinux-network apply now|boot < JSON | lte-state | wifi-state | wifi-scan | wifi-connect < JSON")
+    die("usage: teslalinux-network apply now|boot < JSON | state | lte-state | wifi-state | wifi-scan | wifi-connect < JSON")
 
 
 if __name__ == "__main__":

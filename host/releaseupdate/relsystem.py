@@ -34,6 +34,14 @@ APP_UNIT = "teslalinux-atl.service"
 # what must run after an update (tools/pios/install.sh doctor's core units), the app's unit too
 # when an app is installed
 HEALTH_UNITS = E("RELEASE_UPDATE_HEALTH_UNITS", "nginx.service tacomp.service teslalinux-api.service hostapd.service dnsmasq.service").split()
+HOTSWITCH_UNITS = E("RELEASE_UPDATE_HOTSWITCH_UNITS",
+                    "tacomp.service teslalinux-api.service teslalinux-gps.service teslalinux-audio.service "
+                    "teslalinux-gates.service teslalinux-grok.service teslalinux-carkey.service "
+                    "teslalinux-carsync.service teslalinux-clockguard.service teslalinux-uplink.service "
+                    "teslalinux-atl.service").split()
+HOTSWITCH_OPTIONAL_UNITS = ("teslalinux-diag.service", "teslalinux-cloudflared.service")
+HEALTH_SERVICE = "teslalinux-release-update-health.service"
+REBOOT_NEEDED_FILE = E("RELEASE_UPDATE_REBOOT_NEEDED", "/run/teslalinux/reboot-needed")
 DEFAULT_REPO = "Alexa-RR/teslalinux"
 REPO_RE = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 
@@ -54,10 +62,12 @@ def manifest(dist_dir):
     out = {}
     for line in text.splitlines():
         k, sep, v = line.partition("=")
-        if sep and k in ("release", "version", "release_repo") and k not in out:
+        if sep and k in ("release", "version", "release_repo", "runtime_sha256") and k not in out:
             out[k] = v.strip()
     return {"release": out.get("release") or None, "version": out.get("version") or None,
-            "releaseRepo": out.get("release_repo") or None, "dist": os.path.realpath(dist_dir)}
+            "releaseRepo": out.get("release_repo") or None,
+            "runtimeSha256": out.get("runtime_sha256") or None,
+            "dist": os.path.realpath(dist_dir)}
 
 
 def installer_features(manifest_path):
@@ -173,6 +183,29 @@ def systemctl_out(*args):
         return subprocess.run([fake or "systemctl"] + list(args), capture_output=True, text=True, timeout=20).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
+
+
+def can_hotswitch(manifest_path):
+    """True when the installed release supports hot-switch AND install.sh explicitly wrote 0 to
+    REBOOT_NEEDED_FILE (no kernel, boot, package, network, audio, or fstab change)."""
+    if "hotswitch" not in installer_features(manifest_path):
+        return False
+    return (_read(REBOOT_NEEDED_FILE) or "").strip() == "0"
+
+
+def hotswitch_services(log, booting=False):
+    """Restart userland services in place without rebooting the Pi (keeping hostapd/dnsmasq/Wi-Fi up),
+    and trigger the health-check unit to verify the restarted stack. During boot-time install
+    (Before=teslalinux-atl.service), use --no-block and leave teslalinux-atl to systemd's boot order."""
+    units = [u for u in HOTSWITCH_UNITS if not (booting and u == APP_UNIT)]
+    for opt in HOTSWITCH_OPTIONAL_UNITS:
+        if systemctl_out("is-active", opt) == "active":
+            units.append(opt)
+    args = (["restart", "--no-block"] if booting else ["restart"]) + units
+    if systemctl(*args, log=log, timeout=60) != 0:
+        return False
+    systemctl("start", "--no-block", HEALTH_SERVICE, log=log, timeout=30)
+    return True
 
 
 def switch_dist(dist_dir, log):

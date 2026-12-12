@@ -66,4 +66,16 @@ location /sockets/speech      { proxy_pass http://127.0.0.1:9994; include @NGINX
 # url.access-deny (lighttpd.conf:28)
 location ~ "(~|\.inc|\.md|\.yml|\.ini)$" { include @NGINX_DIR@/teslalinux-nocache.inc; return 403; }
 location = /404.html { include @NGINX_DIR@/teslalinux-nocache.inc; }
+# teslalinux: versioned (?v=<hash>) static assets cache immutably for 1 year and serve precompressed
+# .gz files when present; unversioned requests keep no-store headers via $tl_asset_*.
+location ~* ^/(?!api/|sockets/).+\.(?:js|css|wasm|ttf|otf|woff2|png|jpg|jpeg|svg|ico|json)$ {
+  gzip_static on;
+  gzip_vary on;
+  add_header Cross-Origin-Embedder-Policy credentialless always;
+  add_header Cross-Origin-Opener-Policy same-origin always;
+  add_header Cache-Control $tl_asset_cc always;
+  add_header Pragma $tl_asset_pragma always;
+  add_header Expires $tl_asset_expires always;
+  try_files $uri =404;
+}
 location / { include @NGINX_DIR@/teslalinux-nocache.inc; try_files $uri $uri/ =404; }

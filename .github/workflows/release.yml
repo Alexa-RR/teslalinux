@@ -100,13 +100,31 @@ jobs:
           path: |
             /github/home/build
             /opt/teslalinux
-          key: dist-prefix-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*', 'services/display/**', 'services/carkey/**', 'tools/appupdate/**') }}-${{ github.run_id }}
+          key: dist-prefix-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/build-dist.sh', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*', 'tools/atl-vm/patches/atl-waze/bootcp/**', 'services/display/**', 'services/carkey/**', 'tools/appupdate/**') }}
           restore-keys: |
-            dist-prefix-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*', 'services/display/**', 'services/carkey/**', 'tools/appupdate/**') }}-
             dist-prefix-
 
-      # Heavy source clones, cargo registry and ccache
+      # Check whether the restored prefix already satisfies every build-dist.sh step.
+      # When all steps are up to date (e.g. a release tag whose pins/services match main),
+      # skip restoring/saving the multi-GB sources+ccache cache (~60 s) and skip build-dist.sh.
+      - name: Check if any build step is stale
+        id: check
+        env:
+          TL_REPO: ${{ github.workspace }}
+          HOME: /github/home
+        run: |
+          out=$(bash tools/debvm/build-dist.sh status)
+          printf '%s\n' "$out"
+          if [[ -x /opt/teslalinux/bin/android-translation-layer && -x /opt/teslalinux/tacomp/bin/tacomp ]] \
+             && ! printf '%s\n' "$out" | grep -qvE '[[:space:]]done$'; then
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Heavy source clones, cargo registry and ccache (restored only when at least one step must compile)
       - name: Cache sources and compiler output
+        if: steps.check.outputs.needs_build == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -120,6 +138,7 @@ jobs:
             dist-src-
 
       - name: Build into /opt/teslalinux (tools/debvm/build-dist.sh)
+        if: steps.check.outputs.needs_build == 'true'
         env:
           TL_REPO: ${{ github.workspace }}
           HOME: /github/home
@@ -156,6 +175,7 @@ jobs:
           name: teslalinux-dist
           path: |
             out-dist/teslalinux-dist-*
+            out-dist/teslalinux-payload-*
             out-dist/MANIFEST
             out-dist/SHA256SUMS
             out-dist/install.sh
@@ -197,7 +217,7 @@ jobs:
 
           Options (\`--waze apkpure\`, \`--apk FILE\`, \`--config FILE\`, ...): \`install.sh --help\`. MANIFEST lists every pinned source and the Debian packages the runtime needs.
           EOF
-          files=(out-dist/teslalinux-dist-* out-dist/MANIFEST out-dist/SHA256SUMS out-dist/install.sh)
+          files=(out-dist/teslalinux-dist-* out-dist/teslalinux-payload-* out-dist/MANIFEST out-dist/SHA256SUMS out-dist/install.sh)
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber

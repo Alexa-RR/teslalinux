@@ -85,6 +85,8 @@ ENV = {
     "RELEASE_UPDATE_HEALTH_TIMEOUT": "1", "RELEASE_UPDATE_APPUPDATE_LOCK": P("none"),
     "RELEASE_UPDATE_SYSUPDATE_LOCK": P("none"), "RELEASE_UPDATE_INTERFACE_ENV": P("none"),
     "FAKE_INSTALL_LOG": P("install.log"), "RELEASE_UPDATE_HEALTH_UNITS": "nginx.service tacomp.service",
+    "RELEASE_UPDATE_REBOOT_NEEDED": P("reboot-needed"),
+    "RELEASE_UPDATE_HOTSWITCH_UNITS": "tacomp.service teslalinux-api.service teslalinux-atl.service",
 }
 os.environ.update(ENV)
 
@@ -116,23 +118,27 @@ def sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def make_dist_dir(version, release):
+def make_dist_dir(version, release, runtime_sha=None):
     """An installed dist directory (what the installer unpacks): MANIFEST and its own installer copy."""
     d = P("opt", "teslalinux.d", version)
     os.makedirs(os.path.join(d, "share/teslalinux/tools/pios"), exist_ok=True)
     with open(os.path.join(d, "MANIFEST"), "w") as f:
-        f.write("format=1\nversion=%s\nrelease=%s\narch=arm64\n" % (version, release))
+        f.write("format=1\nversion=%s\nrelease=%s\narch=arm64\n" % (version, release)
+                + ("runtime_sha256=%s\n" % runtime_sha if runtime_sha else ""))
     shutil.copy(FAKE_INSTALL, os.path.join(d, "share/teslalinux/tools/pios/install.sh"))
     return d
 
 
 def make_release(tag, version, published="2026-12-01T10:00:00Z", corrupt=None, draft=False, prerelease=False, notes=None,
-                 features=None):
-    """A release on the fake GitHub: its API entry and its four files (features: its installer's
-    installer_features=, e.g. "prepare")."""
+                 features=None, runtime_sha=None, with_payload=False):
+    """A release on the fake GitHub: its API entry and its files (features: its installer's
+    installer_features=, e.g. "prepare,payload,hotswitch")."""
     top = "teslalinux-dist-%s" % version
     tarball = top + "-arm64.tar.xz"
+    payload_tarball = "teslalinux-payload-%s-arm64.tar.xz" % version
     manifest = ("format=1\nversion=%s\nrelease=%s\narch=arm64\ntarball=%s\n" % (version, tag, tarball)
+                + ("payload_tarball=%s\n" % payload_tarball if with_payload else "")
+                + ("runtime_sha256=%s\n" % runtime_sha if runtime_sha else "")
                 + ("installer_features=%s\n" % features if features else "")).encode()
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:xz") as t:
@@ -143,7 +149,19 @@ def make_release(tag, version, published="2026-12-01T10:00:00Z", corrupt=None, d
             ti.size, ti.mode = len(data), mode
             t.addfile(ti, io.BytesIO(data))
     files = {tarball: buf.getvalue(), "MANIFEST": manifest, "install.sh": FAKE_INSTALL_BYTES}
-    sums = "".join("%s  %s\n" % (sha(files[n]), n) for n in (tarball, "MANIFEST", "install.sh")).encode()
+    sum_order = [tarball]
+    if with_payload:
+        pbuf = io.BytesIO()
+        with tarfile.open(fileobj=pbuf, mode="w:xz") as t:
+            for name, data, mode in ((top + "/MANIFEST", manifest, 0o644),
+                                     (top + "/share/teslalinux/tools/pios/install.sh", FAKE_INSTALL_BYTES, 0o755)):
+                ti = tarfile.TarInfo(name)
+                ti.size, ti.mode = len(data), mode
+                t.addfile(ti, io.BytesIO(data))
+        files[payload_tarball] = pbuf.getvalue()
+        sum_order.append(payload_tarball)
+    sum_order.extend(["MANIFEST", "install.sh"])
+    sums = "".join("%s  %s\n" % (sha(files[n]), n) for n in sum_order).encode()
     files["SHA256SUMS"] = sums
     if corrupt:
         files[corrupt] = files[corrupt][:-10] + b"0123456789"
@@ -176,7 +194,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         for d in ("state", "opt", "backup", "art"):
             shutil.rmtree(P(d), ignore_errors=True)
-        for f in ("install.log", "systemctl.log", "units.down", "app-state.json", "base.apk", "install.state"):
+        for f in ("install.log", "systemctl.log", "units.down", "app-state.json", "base.apk", "install.state", "reboot-needed"):
             if os.path.exists(P(f)):
                 os.unlink(P(f))
         os.makedirs(P("opt"))
@@ -188,7 +206,7 @@ class Base(unittest.TestCase):
         SRV_STATE["fail"] = None
         SRV_STATE["releases"] = [make_release(*NEW)]
         NET.update(unmetered=True, idle=True, why="test", unavailable=None, via=None, meteredSetting=False)
-        for k in ("FAKE_INSTALL_FAIL", "FAKE_INSTALL_NO_SET", "FAKE_PREPARE_FAIL"):
+        for k in ("FAKE_INSTALL_FAIL", "FAKE_INSTALL_NO_SET", "FAKE_PREPARE_FAIL", "FAKE_REBOOT_NEEDED"):
             os.environ.pop(k, None)
         ru.CHECK_INTERVAL = 86400
 
@@ -432,6 +450,58 @@ class Cycle(Base):
         finally:
             sysm.PREPARED = os.environ.get("RELEASE_UPDATE_PREPARED", "/var/lib/teslalinux/prepared")
             shutil.rmtree(prep, ignore_errors=True)
+
+    def test_payload_only_update_skips_full_tarball(self):
+        rt_sha = "a" * 64
+        with open(os.path.join(self.old_dist, "MANIFEST"), "a") as f:
+            f.write("runtime_sha256=%s\n" % rt_sha)
+        SRV_STATE["releases"] = [make_release(*NEW, features="prepare,payload,hotswitch", runtime_sha=rt_sha, with_payload=True)]
+        st = self.run_cycle()
+        self.assertEqual(self.prefix_release(), "v0.6.0")
+        downloaded = [p for p, _r in SRV_LOG if "/download/" in p]
+        self.assertTrue(any("teslalinux-payload-" in p for p in downloaded), downloaded)
+        self.assertFalse(any("teslalinux-dist-" in p for p in downloaded), downloaded)
+        self.assertIn("reboot", calls("systemctl.log"))  # FAKE_REBOOT_NEEDED unset -> safe reboot fallback
+
+    def test_payload_fallback_when_runtime_differs(self):
+        with open(os.path.join(self.old_dist, "MANIFEST"), "a") as f:
+            f.write("runtime_sha256=%s\n" % ("a" * 64))
+        SRV_STATE["releases"] = [make_release(*NEW, features="prepare,payload,hotswitch", runtime_sha="b" * 64, with_payload=True)]
+        self.run_cycle()
+        self.assertEqual(self.prefix_release(), "v0.6.0")
+        downloaded = [p for p, _r in SRV_LOG if "/download/" in p]
+        self.assertTrue(any("teslalinux-dist-" in p for p in downloaded), downloaded)
+        self.assertFalse(any("teslalinux-payload-" in p for p in downloaded), downloaded)
+
+    def test_hotswitch_skips_reboot_and_restarts_services(self):
+        os.environ["FAKE_REBOOT_NEEDED"] = "0"
+        SRV_STATE["releases"] = [make_release(*NEW, features="prepare,payload,hotswitch", runtime_sha="a" * 64, with_payload=True)]
+        st = self.run_cycle()
+        self.assertEqual(self.prefix_release(), "v0.6.0")
+        self.assertEqual(st["phase"], "health")
+        self.assertEqual(st["lastResult"], "switching")
+        sc = calls("systemctl.log")
+        self.assertNotIn("reboot", sc)
+        self.assertTrue(any(c.startswith("restart tacomp.service teslalinux-api.service teslalinux-atl.service") for c in sc), sc)
+        self.assertIn("start --no-block teslalinux-release-update-health.service", sc)
+        self.app_drew()
+        ru.cmd_health()
+        self.assertEqual(ru.load_state()["lastResult"], "installed")
+
+    def test_hotswitch_during_boot_uses_no_block_without_atl(self):
+        os.environ["FAKE_REBOOT_NEEDED"] = "0"
+        NET["idle"] = False
+        SRV_STATE["releases"] = [make_release(*NEW, features="prepare,payload,hotswitch", runtime_sha="a" * 64, with_payload=True)]
+        self.run_cycle()  # downloads and waits because car is connected
+        self.assertEqual(self.prefix_release(), "v0.5.0")
+        # at next boot: installs and hot-switches without a second reboot or deadlocking teslalinux-atl
+        self.run_cycle(booting=True)
+        self.assertEqual(self.prefix_release(), "v0.6.0")
+        sc = calls("systemctl.log")
+        self.assertNotIn("reboot", sc)
+        restarts = [c for c in sc if c.startswith("restart --no-block ")]
+        self.assertEqual(len(restarts), 1, sc)
+        self.assertNotIn("teslalinux-atl.service", restarts[0])
 
     def test_auto_off(self):
         st = self.run_cycle(auto=False)

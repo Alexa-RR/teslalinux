@@ -78,6 +78,7 @@ ARCH=$(dpkg --print-architecture)
 TOP="teslalinux-dist-$VERSION"
 if command -v zstd >/dev/null; then EXT=tar.zst; else EXT=tar.xz; fi
 TARBALL="$TOP-$ARCH.$EXT"
+PAYLOAD_TARBALL="teslalinux-payload-$VERSION-$ARCH.$EXT"
 
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
@@ -153,7 +154,7 @@ PAYLOAD=(
   services/grok/info.py services/grok/places.py services/grok/locate.py services/grok/maplinks.py services/grok/gatectl.py
   host/teslalinux-set-grok docs/GROK.md
   services/display/test/ws-client.py
-  web
+  web tools/web/prepare-web.py
   tools/apps/install-app.sh tools/apps/apk-info.py tools/apps/apk_verify.py tools/apps/waze-map-pacing.py tools/apps/waze-speedometer.py
   tools/appupdate/install.sh tools/appupdate/teslalinux-appupdate tools/appupdate/device.properties
   tools/pios/install.sh tools/atl-vm/mk-android-tzdata.py docs/APP-UPDATES.md
@@ -170,6 +171,8 @@ if [[ -n "$RELEASE" ]]; then
 fi
 mkdir -p "$D/share/teslalinux"
 tar -C "$REPO" --exclude=__pycache__ --exclude='*.pyc' --exclude=.DS_Store -cf - "${PAYLOAD[@]}" | tar -C "$D/share/teslalinux" -xf -
+# stamp web static asset URLs (?v=<hash>) and precompress (.gz) for nginx gzip_static + immutable cache
+python3 "$REPO/tools/web/prepare-web.py" "$D/share/teslalinux/web"
 if [[ -n "$RELEASE_REPO" ]]; then
   [[ "$RELEASE_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--release-repo OWNER/REPO"
   sed -i "s|^TL_RELEASE_REPO=\"\${TL_RELEASE_REPO:-[^}]*}\"|TL_RELEASE_REPO=\"\${TL_RELEASE_REPO:-$RELEASE_REPO}\"|" "$D/share/teslalinux/tools/pios/install.sh"
@@ -274,6 +277,37 @@ log "  ${#SYSLIB[@]} system libraries from ${#PKGS[@]} packages"
 
 # ---------------------------------------------------------------- 4. MANIFEST
 log "4/5 MANIFEST"
+# Path-independent SHA-256 of the compiled runtime in $D (everything except MANIFEST and
+# share/teslalinux/): lets teslalinux-release-update download only the ~0.7 MB payload tarball
+# instead of the ~52 MB full dist when the compiled runtime did not change between releases.
+RUNTIME_SHA=$(python3 - "$D" <<'PY'
+import hashlib, os, sys
+root = sys.argv[1]
+h = hashlib.sha256()
+entries = []
+for dirpath, dirs, files in os.walk(root):
+    rel_dir = os.path.relpath(dirpath, root)
+    if rel_dir == "share":
+        dirs[:] = sorted(d for d in dirs if d != "teslalinux")
+    else:
+        dirs.sort()
+    for name in sorted(files):
+        if rel_dir == "." and name == "MANIFEST":
+            continue
+        p = os.path.join(dirpath, name)
+        entries.append((os.path.relpath(p, root), p))
+for rel, p in sorted(entries):
+    if os.path.islink(p):
+        h.update(f"L {rel} -> {os.readlink(p)}\n".encode())
+    else:
+        fh = hashlib.sha256()
+        with open(p, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                fh.update(chunk)
+        h.update(f"F {fh.hexdigest()} {os.stat(p).st_mode & 0o7777:o} {rel}\n".encode())
+print(h.hexdigest())
+PY
+)
 M="$D/MANIFEST"
 {
   echo "# teslalinux dist (tools/debvm/pack-dist.sh): what tools/pios/install.sh reads"
@@ -283,8 +317,9 @@ M="$D/MANIFEST"
   # the repository whose releases this device updates from (host/teslalinux-release-update)
   echo "release_repo=$RELEASE_REPO"
   # what this dist's install.sh can do beyond install (host/teslalinux-release-update asks before it
-  # uses one): prepare = the release made ready while the app keeps running, then a short switch
-  echo "installer_features=prepare"
+  # uses one): prepare = ready while the app runs; payload = delta update without re-downloading the
+  # unchanged runtime; hotswitch = restart userland services without a full reboot when safe
+  echo "installer_features=prepare,payload,hotswitch"
   # where the car page's Send logs goes (services/api/sentrylogs.py): the developer's Sentry
   # project, from the release workflow's secret SENTRY_DSN; empty = no sending (local builds)
   if [[ "${TESLALINUX_SENTRY_DSN:-}" =~ ^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+$ ]]; then
@@ -295,6 +330,8 @@ M="$D/MANIFEST"
   echo "arch=$ARCH"
   echo "prefix=$PREFIX"
   echo "tarball=$TARBALL"
+  echo "payload_tarball=$PAYLOAD_TARBALL"
+  echo "runtime_sha256=$RUNTIME_SHA"
   echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "build_os=$( . /etc/os-release && echo "$PRETTY_NAME")"
   echo "build_cc=$(cc --version 2>/dev/null | head -1)"
@@ -313,14 +350,16 @@ M="$D/MANIFEST"
 } > "$M"
 cp "$M" "$OUT/MANIFEST"
 
-# ---------------------------------------------------------------- 5. tarball + sums
-log "5/5 $TARBALL"
-rm -f "$OUT/$TARBALL"
+# ---------------------------------------------------------------- 5. tarballs + sums
+log "5/5 $TARBALL + $PAYLOAD_TARBALL"
+rm -f "$OUT/$TARBALL" "$OUT/$PAYLOAD_TARBALL"
 if [[ $EXT == tar.zst ]]; then
   tar -C "$STAGE" --sort=name --owner=0 --group=0 --numeric-owner -cf - "$TOP" | zstd -q -"${ZSTD_LEVEL:-19}" -T0 -o "$OUT/$TARBALL"
+  tar -C "$STAGE" --sort=name --owner=0 --group=0 --numeric-owner -cf - "$TOP/MANIFEST" "$TOP/share/teslalinux" | zstd -q -"${ZSTD_LEVEL:-19}" -T0 -o "$OUT/$PAYLOAD_TARBALL"
 else
   tar -C "$STAGE" --sort=name --owner=0 --group=0 --numeric-owner -cf - "$TOP" | xz -T0 -6 > "$OUT/$TARBALL"
+  tar -C "$STAGE" --sort=name --owner=0 --group=0 --numeric-owner -cf - "$TOP/MANIFEST" "$TOP/share/teslalinux" | xz -T0 -6 > "$OUT/$PAYLOAD_TARBALL"
 fi
 install -m 0755 "$D/share/teslalinux/tools/pios/install.sh" "$OUT/install.sh"
-(cd "$OUT" && sha256sum "$TARBALL" MANIFEST install.sh > SHA256SUMS)
-log "done: $OUT/$TARBALL ($(du -h "$OUT/$TARBALL" | cut -f1); unpacked $(du -sh "$D" | cut -f1)), ${#PKGS[@]} packages"
+(cd "$OUT" && sha256sum "$TARBALL" "$PAYLOAD_TARBALL" MANIFEST install.sh > SHA256SUMS)
+log "done: $OUT/$TARBALL ($(du -h "$OUT/$TARBALL" | cut -f1); payload $(du -h "$OUT/$PAYLOAD_TARBALL" | cut -f1); unpacked $(du -sh "$D" | cut -f1)), ${#PKGS[@]} packages"

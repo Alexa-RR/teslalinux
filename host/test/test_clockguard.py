@@ -74,5 +74,59 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.ran, [])
 
 
+class ClockWaitTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.script = os.path.join(HERE, "..", "teslalinux-clock-wait")
+        self.uptime = os.path.join(self.tmp.name, "uptime")
+        with open(self.uptime, "w") as f:
+            f.write("10.50 40.00\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_wait(self, *args, **extra_env):
+        env = dict(os.environ,
+                   TESLALINUX_PROC_UPTIME=self.uptime,
+                   TESLALINUX_SKIP_TIMESYNCD_CHECK="1",
+                   TESLALINUX_TIMESYNC_MARK=os.path.join(self.tmp.name, "synced"),
+                   TESLALINUX_CAR_CLOCK_MARK=os.path.join(self.tmp.name, "car"),
+                   TESLALINUX_RTC_EPOCH=os.path.join(self.tmp.name, "rtc"),
+                   TESLALINUX_CLOCK_WAIT_DEADLINE=os.path.join(self.tmp.name, "deadline"),
+                   TESLALINUX_CLOCK_WAIT="1")
+        env.update(extra_env)
+        import subprocess as sp
+        return sp.run(["bash", self.script] + list(args), env=env, capture_output=True, text=True, timeout=10)
+
+    def test_shared_deadline_avoids_double_wait(self):
+        # First caller writes deadline = 10 + 1 = 11; advance uptime past deadline before second caller
+        with open(os.path.join(self.tmp.name, "deadline"), "w") as f:
+            f.write("11\n")
+        with open(self.uptime, "w") as f:
+            f.write("12.00 40.00\n")
+        import time as _t
+        t0 = _t.monotonic()
+        r = self.run_wait("teslalinux-atl", TESLALINUX_CLOCK_WAIT="30")
+        elapsed = _t.monotonic() - t0
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already expired earlier this boot", r.stderr)
+        self.assertLess(elapsed, 0.5)
+
+    def test_car_mark_exits_immediately(self):
+        open(os.path.join(self.tmp.name, "car"), "w").close()
+        r = self.run_wait("teslalinux-pipewire", TESLALINUX_CLOCK_WAIT="30")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stderr.strip(), "")
+
+    def test_record_writes_wall_and_uptime(self):
+        rec = os.path.join(self.tmp.name, "app-clock")
+        r = self.run_wait("--record", rec)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(rec) as f:
+            parts = f.read().strip().split()
+        self.assertEqual(len(parts), 2)
+        self.assertEqual(parts[1], "10.50")
+
+
 if __name__ == "__main__":
     unittest.main()

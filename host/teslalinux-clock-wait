@@ -20,12 +20,14 @@
 # Only with systemd-timesyncd (the Alpine image sets its clock with chrony and an RTC). Never fails.
 set -uo pipefail
 
-# seconds since boot: bash's SECONDS follows the wall clock, which is what moves here
-uptime_s() { local up _; read -r up _ < /proc/uptime; echo "${up%.*}"; }
+proc_uptime=${TESLALINUX_PROC_UPTIME:-/proc/uptime}
+# seconds since boot into UP_S without forking (bash's SECONDS follows the wall clock, which moves here)
+read_uptime_s() { local _up _; read -r _up _ < "$proc_uptime"; UP_S=${_up%.*}; }
 
 if [[ "${1:-}" == --record ]]; then
   f=${2:?a file}
-  printf '%s %s\n' "$(date +%s.%N)" "$(cut -d' ' -f1 /proc/uptime)" > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f" || rm -f "$f.$$"
+  read -r _up _ < "$proc_uptime"
+  printf '%s %s\n' "$(date +%s.%N)" "$_up" > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f" || rm -f "$f.$$"
   exit 0
 fi
 
@@ -33,26 +35,104 @@ who=${1:-teslalinux}
 cap="${TESLALINUX_CLOCK_WAIT:-30}"
 synced=${TESLALINUX_TIMESYNC_MARK:-/run/systemd/timesync/synchronized}
 car="${TESLALINUX_CAR_CLOCK_MARK:-/run/teslalinux-carkey/clock-from-car}"
-saved=/var/lib/systemd/timesync/clock
-rtc=/sys/class/rtc/rtc0/since_epoch
+saved=${TESLALINUX_TIMESYNC_SAVED:-/var/lib/systemd/timesync/clock}
+rtc=${TESLALINUX_RTC_EPOCH:-/sys/class/rtc/rtc0/since_epoch}
+deadline_file=${TESLALINUX_CLOCK_WAIT_DEADLINE:-/run/tesla/teslalinux-clock-wait-deadline}
 
 [[ -e $synced || -e $car ]] && exit 0
 [[ "$cap" =~ ^[0-9]+$ ]] && (( cap > 0 )) || exit 0
-command -v systemctl >/dev/null && systemctl is-active --quiet systemd-timesyncd.service || exit 0
+if [[ -z "${TESLALINUX_SKIP_TIMESYNCD_CHECK:-}" ]]; then
+  command -v systemctl >/dev/null || exit 0
+  # treat activating/reloading/deactivating (e.g. 93-teslalinux-clock restarting timesyncd) or enabled
+  # as present so a restart window never lets a caller start early on a stale clock
+  ts_state=$(systemctl is-active systemd-timesyncd.service 2>/dev/null || true)
+  case "$ts_state" in
+    active|activating|reloading|deactivating) ;;
+    *) systemctl is-enabled --quiet systemd-timesyncd.service 2>/dev/null || exit 0 ;;
+  esac
+fi
+
+rtc_valid=0
+rtc_epoch=0
 if [[ -r $rtc ]]; then
   # (an RTC that lost its time refuses the read: EINVAL)
   r=$(cat "$rtc" 2>/dev/null) || r=""
   s=$(stat -c %Y "$saved" 2>/dev/null) || s=0
-  if [[ $r =~ ^[0-9]+$ ]] && (( r >= s )); then exit 0; fi
+  if [[ $r =~ ^[0-9]+$ ]] && (( r >= s )); then
+    rtc_valid=1
+    rtc_epoch=$r
+    # exit immediately only once hwclock --hctosys has actually applied the RTC time to the system clock
+    now_wall=$(date +%s 2>/dev/null) || now_wall=0
+    if (( now_wall >= r - 60 )); then exit 0; fi
+  fi
 fi
-echo "$who: waiting up to ${cap} s for the car's or the network's time (no battery clock)" >&2
-t0=$(uptime_s)
-while (( $(uptime_s) - t0 < cap )) && [[ ! -e $synced && ! -e $car ]]; do sleep 0.1; done
+
+# share one monotonic deadline across PipeWire, Waze and any crash-restarts during the same boot,
+# so offline boots (e.g. an underground garage) never stack 30 s + 30 s = 60 s
+read_uptime_s
+t0=$UP_S
+deadline=$(( t0 + cap ))
+if [[ -n "$deadline_file" ]]; then
+  if [[ -r "$deadline_file" ]]; then
+    read -r prev_dl < "$deadline_file" 2>/dev/null || prev_dl=""
+    # never later than this caller's own cap: a damaged or foreign value must not mean waiting forever
+    if [[ $prev_dl =~ ^[0-9]{1,10}$ ]] && (( prev_dl < deadline )); then
+      deadline=$prev_dl
+    fi
+  else
+    dldir=${deadline_file%/*}
+    if [[ -d "$dldir" && -w "$dldir" ]]; then
+      printf '%s\n' "$deadline" > "$deadline_file.$$" 2>/dev/null \
+        && mv -f "$deadline_file.$$" "$deadline_file" 2>/dev/null || rm -f "$deadline_file.$$" 2>/dev/null || true
+    fi
+  fi
+fi
+if (( UP_S >= deadline )); then
+  echo "$who: clock wait already expired earlier this boot, starting anyway (teslalinux-clockguard restarts it when the clock moves)" >&2
+  exit 0
+fi
+
+rem=$(( deadline - UP_S ))
+echo "$who: waiting up to ${rem} s for the car's or the network's time (no battery clock)" >&2
+
+# zero-fork 0.1 s timer via a read-write FIFO when bash supports fractional read -t (bash 4+)
+wait_fd=0
+if (( BASH_VERSINFO[0] >= 4 )); then
+  fifo="${TMPDIR:-/tmp}/.tl-clock-wait.$$"
+  if mkfifo -m 0600 "$fifo" 2>/dev/null; then
+    exec 9<>"$fifo"
+    rm -f "$fifo"
+    wait_fd=1
+  fi
+fi
+
+while (( UP_S < deadline )) && [[ ! -e $synced && ! -e $car ]]; do
+  if (( rtc_valid )); then
+    now_wall=$(date +%s 2>/dev/null) || now_wall=0
+    (( now_wall >= rtc_epoch - 60 )) && break
+  fi
+  if (( wait_fd )); then
+    read -r -t 0.1 -u 9 || true
+  else
+    sleep 0.1
+  fi
+  read_uptime_s
+done
+(( wait_fd )) && exec 9>&- 9<&- || true
+
+elapsed=$(( UP_S - t0 ))
+if (( rtc_valid )) && [[ ! -e $synced && ! -e $car ]]; then
+  now_wall=$(date +%s 2>/dev/null) || now_wall=0
+  if (( now_wall >= rtc_epoch - 60 )); then
+    echo "$who: clock set from the RTC after ${elapsed} s" >&2
+    exit 0
+  fi
+fi
 if [[ -e $car ]]; then
-  echo "$who: clock set from the car's after $(( $(uptime_s) - t0 )) s" >&2
+  echo "$who: clock set from the car's after ${elapsed} s" >&2
 elif [[ -e $synced ]]; then
-  echo "$who: clock set from the network after $(( $(uptime_s) - t0 )) s" >&2
+  echo "$who: clock set from the network after ${elapsed} s" >&2
 else
-  echo "$who: no time from the car or the network after ${cap} s, starting anyway (teslalinux-clockguard restarts it when the clock moves)" >&2
+  echo "$who: no time from the car or the network after ${elapsed} s, starting anyway (teslalinux-clockguard restarts it when the clock moves)" >&2
 fi
 exit 0

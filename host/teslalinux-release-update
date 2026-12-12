@@ -57,7 +57,7 @@ PREPARE_TIMEOUT = int(E("RELEASE_UPDATE_PREPARE_TIMEOUT", "5400"))
 HEALTH_TIMEOUT = int(E("RELEASE_UPDATE_HEALTH_TIMEOUT", "1500"))
 HEALTH_MAX_RESTARTS = int(E("RELEASE_UPDATE_HEALTH_MAX_RESTARTS", "3"))
 HEALTH_MAX_BOOTS = int(E("RELEASE_UPDATE_HEALTH_MAX_BOOTS", "3"))
-HEALTH_POLL = float(E("RELEASE_UPDATE_HEALTH_POLL", "5"))
+HEALTH_POLL = float(E("RELEASE_UPDATE_HEALTH_POLL", "1"))
 FLAGS = ("check", "download", "metered", "install-now", "go-back")
 # kinds of a refused release a forced check tries again (a health failure and going back by hand stay)
 RETRY_KINDS = ("verify", "install")
@@ -219,13 +219,36 @@ def offered(st):
 
 # ---------------------------------------------------------------------------- the download
 
+def _pick_tarball(staging, rel):
+    """Choose the ~0.7 MB payload tarball when the installed dist has the exact same runtime_sha256
+    and the release advertises installer_features=payload; otherwise the full dist tarball."""
+    payload_name = rel.get("payload")
+    if not payload_name:
+        return rel["tarball"]
+    man_path = os.path.join(staging, gh.MANIFEST)
+    if "payload" not in sysm.installer_features(man_path):
+        return rel["tarball"]
+    cur_rt = (sysm.installed() or {}).get("runtimeSha256")
+    if not cur_rt:
+        return rel["tarball"]
+    try:
+        with open(man_path, errors="replace") as f:
+            man = gh.manifest_values(f.read(gh.SMALL_MAX))
+    except OSError:
+        return rel["tarball"]
+    if man.get("runtime_sha256") == cur_rt and man.get("payload_tarball") == payload_name:
+        return payload_name
+    return rel["tarball"]
+
+
 def download(st, rel, allow_metered, now, via=None):
-    """rel's four files into staging/TAG, verified, then moved to pending/TAG. True when pending.
-    via: the network interface to download through (sysm.download_allowed), None for the default route."""
+    """rel's files into staging/TAG, verified, then moved to pending/TAG. Downloads the small
+    payload tarball instead of the full dist when runtime_sha256 matches the running dist."""
     tag = rel["tag"]
-    need = rel["size"] * 12 + (1 << 30)  # the tarball, its unpacked dist, the old dist kept beside it
-    if sysm.free_bytes(STATE_DIR) < rel["size"] * 2 or sysm.free_bytes(sysm.DISTS) < need:
-        event(st, "no-space", "not enough free space for %s (needs about %d MB)" % (tag, need >> 20), now=now)
+    est_size = rel.get("payloadSize") or rel["size"]
+    need_min = est_size * 2
+    if sysm.free_bytes(STATE_DIR) < need_min:
+        event(st, "no-space", "not enough free space for %s (needs about %d MB)" % (tag, max(1, need_min >> 20)), now=now)
         return False
     staging = _p("staging", tag)
     if os.path.isdir(_p("staging")):
@@ -233,9 +256,8 @@ def download(st, rel, allow_metered, now, via=None):
             if d != tag:
                 shutil.rmtree(_p("staging", d), ignore_errors=True)
     os.makedirs(staging, exist_ok=True)
+    meta = [gh.SUMS, gh.MANIFEST, gh.INSTALLER]
     total = rel["size"]
-    order = [gh.SUMS, gh.MANIFEST, gh.INSTALLER, rel["tarball"]]
-    base = sum(os.path.getsize(os.path.join(staging, n)) for n in order if os.path.exists(os.path.join(staging, n)))
     st["phase"], st["download"] = "downloading", {"tag": tag, "total": total, "startedAt": now}
     save_state(st)
     last_net = [time.monotonic()]
@@ -249,17 +271,38 @@ def download(st, rel, allow_metered, now, via=None):
         return None if ok else why
 
     try:
-        done_before = base
-        for name in order:
+        done_before = sum(os.path.getsize(os.path.join(staging, n)) for n in meta if os.path.exists(os.path.join(staging, n)))
+        for name in meta:
             out = os.path.join(staging, name)
             if os.path.exists(out) and os.path.getsize(out) == rel["assets"][name]:
                 continue
-            start = done_before  # the files already complete; download_file counts this one's resumed part
+            start = done_before
             gh.download_file(gh.asset_url(st["repo"], tag, name), out, rel["assets"][name],
                              progress=lambda d, s=start: progress(tag, min(total, s + d), total),
                              keep_going=keep_going, deadline=now + DOWNLOAD_DEADLINE, iface=via)
-            done_before = sum(os.path.getsize(os.path.join(staging, n)) for n in order if os.path.exists(os.path.join(staging, n)))
-        man = gh.verify_release(staging, rel)
+            done_before = sum(os.path.getsize(os.path.join(staging, n)) for n in meta if os.path.exists(os.path.join(staging, n)))
+        chosen = _pick_tarball(staging, rel)
+        order = meta + [chosen]
+        total = sum(rel["assets"][n] for n in order)
+        st["download"]["total"] = total
+        is_payload = chosen != rel["tarball"]
+        if not is_payload:
+            need = rel["size"] * 12 + (1 << 30)  # the tarball, its unpacked dist, the old dist kept beside it
+            if sysm.free_bytes(STATE_DIR) < rel["size"] * 2 or sysm.free_bytes(sysm.DISTS) < need:
+                st["phase"] = "idle"
+                event(st, "no-space", "not enough free space for %s (needs about %d MB)" % (tag, need >> 20), now=now)
+                return False
+        else:
+            log("runtime unchanged: downloading payload-only update %s (%d KB instead of %d MB)"
+                % (chosen, max(1, rel["assets"][chosen] >> 10), max(1, rel["size"] >> 20)))
+        out = os.path.join(staging, chosen)
+        if not (os.path.exists(out) and os.path.getsize(out) == rel["assets"][chosen]):
+            start = done_before
+            gh.download_file(gh.asset_url(st["repo"], tag, chosen), out, rel["assets"][chosen],
+                             progress=lambda d, s=start: progress(tag, min(total, s + d), total),
+                             keep_going=keep_going, deadline=now + DOWNLOAD_DEADLINE, iface=via)
+        verify_rel = dict(rel, tarball=chosen)
+        man = gh.verify_release(staging, verify_rel)
     except gh.ReleaseError as e:
         st["phase"] = "idle"
         if e.kind == "paused":
@@ -279,10 +322,13 @@ def download(st, rel, allow_metered, now, via=None):
     os.makedirs(_p("pending"), exist_ok=True)
     os.rename(staging, _p("pending", tag))
     st["phase"] = "idle"
-    st["pending"] = {"tag": tag, "tarball": rel["tarball"], "size": rel["size"], "assets": rel["assets"], "version": man["version"],
+    st["pending"] = {"tag": tag, "tarball": chosen, "size": total, "assets": {n: rel["assets"][n] for n in order},
+                     "version": man["version"], "payloadOnly": is_payload,
                      "publishedAt": rel.get("publishedAt"), "verifiedAt": now}
     st["meteredFor"] = None
-    event(st, "downloaded", "%s downloaded and verified (%d MB)" % (tag, max(1, rel["size"] >> 20)), now=now)
+    size_label = "%d KB" % max(1, total >> 10) if total < (1 << 20) else "%d MB" % max(1, total >> 20)
+    event(st, "downloaded", "%s downloaded and verified (%s%s)"
+          % (tag, size_label, ", payload only" if is_payload else ""), now=now)
     return True
 
 
@@ -330,9 +376,9 @@ def prepare(st, now):
     return True
 
 
-def install(st, how, now):
-    """The pending release with its own install.sh, then a restart; the health check follows at the
-    next start. On a failed install: back to the previous dist, and a restart."""
+def install(st, how, now, booting=False):
+    """The pending release with its own install.sh; hot-switches userland services in place when no
+    boot/package/network change requires a reboot, otherwise restarts the device."""
     pend = st["pending"]
     d = _p("pending", pend["tag"])
     rel = {"tag": pend["tag"], "tarball": pend["tarball"], "assets": pend.get("assets") or {}}
@@ -354,8 +400,12 @@ def install(st, how, now):
     st["lastInstall"] = {"tag": pend["tag"], "from": inst.get("release"), "fromDist": from_dist, "how": how,
                          "setsBefore": sysm.backup_sets(), "at": now, "result": None}
     st["phase"] = "installing"
-    event(st, "installing", "installing %s (%s); the device restarts when it is done" % (pend["tag"], how), now=now)
+    event(st, "installing", "installing %s (%s)" % (pend["tag"], how), now=now)
     save_state(st)
+    try:
+        os.unlink(sysm.REBOOT_NEEDED_FILE)
+    except OSError:
+        pass
     sysm.systemctl("stop", sysm.APP_UNIT, log=log)
     rc = sysm.run(["bash", os.path.join(d, gh.INSTALLER), "install", "--dist", os.path.join(d, pend["tarball"]),
                    "--yes", "--no-reboot"], log, timeout=INSTALL_TIMEOUT)
@@ -374,10 +424,20 @@ def install(st, how, now):
               notice=True, now=now)
         reboot(st, "back to the previous release")
         return False
+    can_hs = sysm.can_hotswitch(os.path.join(d, gh.MANIFEST))
     st["pending"] = None
     shutil.rmtree(_p("pending"), ignore_errors=True)
+    st["health"] = {"tag": pend["tag"], "from": inst.get("release"), "windowStart": now, "boots": 0, "hotswitch": can_hs}
+    if can_hs:
+        st["phase"] = "health"
+        save_state(st)
+        if sysm.hotswitch_services(log, booting=booting):
+            event(st, "switching", "%s is installed; switched services in place (no reboot needed)" % pend["tag"], now=now)
+            save_state(st)
+            return True
+        log("hot-switch service restart failed; falling back to reboot")
     st["phase"] = "restarting"
-    st["health"] = {"tag": pend["tag"], "from": inst.get("release"), "windowStart": now, "boots": 0}
+    st["health"]["hotswitch"] = False
     event(st, "restarting", "%s is installed; the device restarts to start it" % pend["tag"], now=now)
     reboot(st, "%s installed" % pend["tag"])
     return True
@@ -542,7 +602,7 @@ def cycle(st, flags, settings, now, booting=False):
         if "install-now" in flags:
             install(st, "Install now on the settings page", now)
         elif booting and settings["autoUpdate"]:
-            install(st, "at the start of the device", now)
+            install(st, "at the start of the device", now, booting=True)
         elif settings["autoUpdate"] and not booting:
             idle, why = sysm.car_idle()
             if idle:

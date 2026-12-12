@@ -169,6 +169,7 @@ Settings are stored by tlprops (property names and string values as upstream). T
 channel and offline-mode switches take effect at the next boot (host/teslalinux-render), exactly as
 the frontend says ("Apply it during the next system startup?").
 """
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import json
@@ -1990,7 +1991,19 @@ def gps_status():
                                      "ageSeconds": max(0, int(time.time() - int(c[5]) / 1000)) if c[5].isdigit() else None}}
 
 
-def system_status():
+def _read_throttled():
+    if not _which("vcgencmd"):
+        return None
+    m = re.search(r"throttled=(0x[0-9a-fA-F]+)", _run(["vcgencmd", "get_throttled"], timeout=3))
+    if not m:
+        return None
+    v = int(m.group(1), 16)
+    # bits 0-3 now: under-voltage, frequency capped, throttled, soft temperature limit
+    return {"underVoltage": bool(v & 1), "capped": bool(v & 2), "throttled": bool(v & 4),
+            "softTempLimit": bool(v & 8), "sinceBoot": bool(v & 0xF0000)}
+
+
+def system_status(throttled=None, _use_cached_throttled=False):
     mem = {}
     try:
         with open("/proc/meminfo") as f:
@@ -2012,14 +2025,8 @@ def system_status():
         load = [float(x) for x in (_read("/proc/loadavg") or "").split()[:3]]
     except ValueError:
         load = []
-    throttled = None
-    if _which("vcgencmd"):
-        m = re.search(r"throttled=(0x[0-9a-fA-F]+)", _run(["vcgencmd", "get_throttled"], timeout=3))
-        if m:
-            v = int(m.group(1), 16)
-            # bits 0-3 now: under-voltage, frequency capped, throttled, soft temperature limit
-            throttled = {"underVoltage": bool(v & 1), "capped": bool(v & 2), "throttled": bool(v & 4),
-                         "softTempLimit": bool(v & 8), "sinceBoot": bool(v & 0xF0000)}
+    if not _use_cached_throttled:
+        throttled = _read_throttled()
     return {"hostname": socket.gethostname(), "os": os_name(), "kernel": os.uname().release,
             "model": _read("/sys/firmware/devicetree/base/model") or os.uname().machine,
             "uptimeSeconds": uptime, "load": load, "cpuTemperature": cpu_temperature(), "cpus": os.cpu_count(),
@@ -2088,19 +2095,64 @@ def os_name():
     return os.uname().sysname
 
 
+STATUS_CACHE_TTL = float(os.environ.get("TESLALINUX_STATUS_CACHE_TTL", "3.0"))
+NETWORK_CACHE_TTL = float(os.environ.get("TESLALINUX_NETWORK_CACHE_TTL", "3.0"))
+_probe_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="tl-probe")
+_status_cache_lock = threading.Lock()
+_status_cache = {"at": 0.0, "key": None, "val": None, "gen": 0}
+_network_cache_lock = threading.Lock()
+_network_cache = {"at": 0.0, "lte": None, "wifi": None, "gen": 0}
+
+
+def invalidate_status_caches():
+    """After a change: the next read probes again. The generation counts changes, so a probe that was
+    already running when the change came does not store what it read before it."""
+    with _status_cache_lock:
+        _status_cache["at"] = 0.0
+        _status_cache["gen"] += 1
+    with _network_cache_lock:
+        _network_cache["at"] = 0.0
+        _network_cache["gen"] += 1
+
+
+def _status_probes(env):
+    """Run the slow subprocess/network probes of /api/status in parallel with a short TTL cache,
+    leaving fast file-backed fields (boot, dist, app, mem/disk/uptime) always live."""
+    key = (env.get("AP_IFACE", "wlan0"), env.get("AP_SSID"))
+    now = time.monotonic()
+    with _status_cache_lock:
+        if STATUS_CACHE_TTL > 0 and _status_cache["val"] is not None and _status_cache["key"] == key and now - _status_cache["at"] < STATUS_CACHE_TTL:
+            return _status_cache["val"]
+        gen = _status_cache["gen"]
+    futs = {
+        "throttled": _probe_pool.submit(_read_throttled),
+        "hotspot": _probe_pool.submit(hotspot_status, env),
+        "internet": _probe_pool.submit(internet_check),
+        "modem": _probe_pool.submit(lte_modem),
+        "gps": _probe_pool.submit(gps_status),
+    }
+    val = {k: f.result() for k, f in futs.items()}
+    with _status_cache_lock:
+        if _status_cache["gen"] == gen:
+            _status_cache.update({"at": time.monotonic(), "key": key, "val": val})
+    return val
+
+
 def status():
     """GET /api/status: what the device is connected to right now, for the settings page's Status"""
     env = current_env()
+    probes = _status_probes(env)
     iface, gw = default_route()
     uplink = None
     if iface:
         rx, tx = iface_bytes(iface)
         uplink = {"interface": iface, "kind": iface_kind(iface), "address": iface_ipv4(iface), "gateway": gw,
                   "rxBytes": rx, "txBytes": tx}
-    return {"time": int(time.time()), "system": system_status(), "hotspot": hotspot_status(env),
-            "uplink": uplink, "internet": internet_check(), "modem": lte_modem(), "failover": uplink_state(),
+    return {"time": int(time.time()), "system": system_status(throttled=probes["throttled"], _use_cached_throttled=True),
+            "hotspot": probes["hotspot"],
+            "uplink": uplink, "internet": probes["internet"], "modem": probes["modem"], "failover": uplink_state(),
             "displayViewers": established_on(int(os.environ.get("TESLALINUX_DISPLAY_PORT", "9091"))),
-            "gps": gps_status(), "app": app_state()}
+            "gps": probes["gps"], "app": app_state()}
 
 
 # ---------------------------------------------------------------------------- network settings
@@ -2117,22 +2169,42 @@ def _root(cmd):
     return ["sudo", "-n"] + cmd if APPLY_SUDO and os.geteuid() != 0 else cmd
 
 
+def _parse_json_or_none(text):
+    try:
+        return json.loads(text) if text and text.strip() else None
+    except ValueError:
+        return None
+
+
+def _fetch_network_states():
+    """Read both LTE and Wi-Fi state in one teslalinux-network invocation (falling back to parallel
+    lte-state + wifi-state for older helpers or test stubs), with a short TTL cache."""
+    now = time.monotonic()
+    with _network_cache_lock:
+        if NETWORK_CACHE_TTL > 0 and _network_cache["at"] > 0 and now - _network_cache["at"] < NETWORK_CACHE_TTL:
+            return _network_cache["lte"], _network_cache["wifi"]
+        gen = _network_cache["gen"]
+    lte, wifi = None, None
+    combined = _parse_json_or_none(_run(_root([NETWORK, "state"]), timeout=10))
+    if isinstance(combined, dict) and ("lte" in combined or "wifi" in combined):
+        lte, wifi = combined.get("lte"), combined.get("wifi")
+    else:
+        f_lte = _probe_pool.submit(_run, _root([NETWORK, "lte-state"]), 10)
+        f_wifi = _probe_pool.submit(_run, _root([NETWORK, "wifi-state"]), 10)
+        lte = _parse_json_or_none(f_lte.result())
+        wifi = _parse_json_or_none(f_wifi.result())
+    with _network_cache_lock:
+        if _network_cache["gen"] == gen:
+            _network_cache.update({"at": time.monotonic(), "lte": lte, "wifi": wifi})
+    return lte, wifi
+
+
 def network_state():
     """GET /api/network: hotspot name/country (never the password), LTE settings (password left out)"""
     env = current_env()
     iface = env.get("AP_IFACE", "wlan0")
-    lte = None
-    out = _run(_root([NETWORK, "lte-state"]), timeout=10)
-    try:
-        lte = json.loads(out) if out.strip() else None
-    except ValueError:
-        lte = None
-    wifi = None
-    out = _run(_root([NETWORK, "wifi-state"]), timeout=10)
-    try:
-        wifi = json.loads(out) if out.strip() else None
-    except ValueError:
-        wifi = None
+    lte, wifi_raw = _fetch_network_states()
+    wifi = dict(wifi_raw) if isinstance(wifi_raw, dict) else wifi_raw
     if isinstance(wifi, dict):
         live = (uplink_state() or {}).get("wifi") or {}
         wifi["ssid"], wifi["signalDbm"] = live.get("ssid"), live.get("signalDbm")
@@ -2192,6 +2264,7 @@ def wifi_connect(req):
                            text=True, timeout=20)
     except (OSError, subprocess.SubprocessError) as e:
         return False, str(e)
+    invalidate_status_caches()
     try:
         out = json.loads(r.stdout)
         return bool(out.get("ok")), str(out.get("message") or "")
@@ -2266,6 +2339,7 @@ def set_network(req):
         return False, str(e)
     if r.returncode != 0:
         return False, (r.stderr.strip().splitlines() or ["failed"])[-1].replace("teslalinux-network: ", "")
+    invalidate_status_caches()
     return True, "ok"
 
 

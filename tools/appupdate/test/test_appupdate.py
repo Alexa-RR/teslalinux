@@ -901,6 +901,169 @@ class StateMachine(unittest.TestCase):
         self.assertNotIn("SECRET-TOKEN", s)
         self.assertTrue(au.status()["authCached"])
 
+    def test_snapshot_data_excludes_disposable_caches(self):
+        os.makedirs(au.STATE_DIR, exist_ok=True)
+        for rel, body in (("user.db", b"keep"), ("cache/tiles.bin", b"drop" * 100),
+                          ("code_cache/jit.bin", b"drop"), ("app_webview/Cache/c", b"drop")):
+            p = os.path.join(au.APP_DATA_DIR, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(body)
+        snap = au.snapshot_data(VC)
+        self.assertIsNotNone(snap)
+        self.assertTrue(os.path.isfile(os.path.join(snap, "user.db")))
+        self.assertFalse(os.path.exists(os.path.join(snap, "cache")))
+        self.assertFalse(os.path.exists(os.path.join(snap, "code_cache")))
+        self.assertFalse(os.path.exists(os.path.join(snap, "app_webview", "Cache")))
+
+    def test_snapshot_data_keeps_no_backup_and_works_without_rsync(self):
+        os.makedirs(au.STATE_DIR, exist_ok=True)
+        for rel, body in (("user.db", b"keep"), ("no_backup/androidx.work.workdb", b"keep"),
+                          ("cache/tiles.bin", b"drop"), ("app_webview/Cache/c", b"drop"),
+                          ("app_webview/Local Storage/x", b"keep")):
+            p = os.path.join(au.APP_DATA_DIR, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(body)
+        os.symlink("user.db", os.path.join(au.APP_DATA_DIR, "link"))
+        os.chmod(os.path.join(au.APP_DATA_DIR, "user.db"), 0o600)
+        orig_which = au.shutil.which
+        au.shutil.which = lambda name, *a, **k: None if name == "rsync" else orig_which(name, *a, **k)
+        try:
+            snap = au.snapshot_data(VC)
+        finally:
+            au.shutil.which = orig_which
+        self.assertTrue(os.path.isfile(os.path.join(snap, "no_backup", "androidx.work.workdb")))
+        self.assertTrue(os.path.isfile(os.path.join(snap, "app_webview", "Local Storage", "x")))
+        self.assertFalse(os.path.exists(os.path.join(snap, "cache")))
+        self.assertFalse(os.path.exists(os.path.join(snap, "app_webview", "Cache")))
+        self.assertEqual(os.readlink(os.path.join(snap, "link")), "user.db")
+        self.assertEqual(os.stat(os.path.join(snap, "user.db")).st_mode & 0o777, 0o600)
+
+    def _fake_precompiler(self, body):
+        fake_pre = self.t("fake-precompile.sh")
+        with open(fake_pre, "w") as f:
+            f.write("#!/bin/sh\n" + body)
+        os.chmod(fake_pre, 0o755)
+        return fake_pre
+
+    def _with_env(self, **env):
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+
+        def restore():
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.addCleanup(restore)
+
+    def test_background_precompile_not_adopted_after_runtime_change(self):
+        # compiled against one boot image; the runtime update swaps ART's cache before the install:
+        # the precompiled code is not used, the install compiles instead
+        os.makedirs(os.path.join(au.ART_CACHE, "arm64"), exist_ok=True)
+        boot = os.path.join(au.ART_CACHE, "arm64", "boot.art")
+        with open(boot, "wb") as f:
+            f.write(b"boot-image-A")
+        # the "compiled code" names the boot image it was made against
+        fake_pre = self._fake_precompiler('cat "$PRECOMPILE_ART_DIR/arm64/boot.art" > "$PRECOMPILE_ART_DIR/arm64/base.odex"\n')
+        self._with_env(APPUPDATE_PRECOMPILE_CMD=fake_pre, APPUPDATE_OVERRIDE_DIR=self.t("overrides"))
+        sync_called = []
+        orig_compile = au.compile_app
+        au.compile_app = lambda: sync_called.append(True) or True
+        self.addCleanup(setattr, au, "compile_app", orig_compile)
+        self.connected = True
+        au.cmd_run(True)
+        self.assertTrue(au.precompiled_ready(VC))
+        with open(boot, "wb") as f:
+            f.write(b"boot-image-B, another dist")
+        self.assertFalse(au.precompiled_ready(VC))
+        # at idle it is compiled again for the boot image now in place, never adopted from A
+        self.connected = False
+        au.cmd_run(False)
+        self.assertEqual(self.state()["installed"]["versionCode"], VC)
+        self.assertEqual(sync_called, [])
+        with open(os.path.join(au.ART_CACHE, "arm64", "base.odex"), "rb") as f:
+            self.assertEqual(f.read(), b"boot-image-B, another dist")
+
+    def test_background_precompile_missing_file_not_ready(self):
+        os.makedirs(os.path.join(au.ART_CACHE, "arm64"), exist_ok=True)
+        fake_pre = self._fake_precompiler('mkdir -p "$PRECOMPILE_ART_DIR/arm64"\n'
+                                          'printf "oat" > "$PRECOMPILE_ART_DIR/arm64/base.odex"\n'
+                                          'printf "vdex" > "$PRECOMPILE_ART_DIR/arm64/base.vdex"\n')
+        self._with_env(APPUPDATE_PRECOMPILE_CMD=fake_pre, APPUPDATE_OVERRIDE_DIR=self.t("overrides"))
+        self.connected = True
+        au.cmd_run(True)
+        self.assertTrue(au.precompiled_ready(VC))
+        # a power cut while adopting moved one file out already
+        os.unlink(os.path.join(au.STATE_DIR, "pending-precompile", "art", "arm64", "base.odex"))
+        self.assertFalse(au.precompiled_ready(VC))
+
+    def test_failed_background_precompile_not_retried(self):
+        os.makedirs(os.path.join(au.ART_CACHE, "arm64"), exist_ok=True)
+        runs = self.t("precompile-runs")
+        fake_pre = self._fake_precompiler('echo run >> "%s"\nexit 3\n' % runs)
+        self._with_env(APPUPDATE_PRECOMPILE_CMD=fake_pre, APPUPDATE_OVERRIDE_DIR=self.t("overrides"))
+        self.connected = True
+        au.cmd_run(True)
+        au.cmd_run(True)
+        with open(runs) as f:
+            self.assertEqual(f.read().split(), ["run"])
+        self.assertFalse(au.precompiled_ready(VC))
+
+    def test_background_precompile_adopted_skips_sync_compile(self):
+        # Stage a newer version, precompile it while Waze stays running, then verify install_pending
+        # adopts the precompiled ART + override files without running compile_app().
+        ov_dir = self.t("overrides")
+        os.makedirs(ov_dir, exist_ok=True)
+        os.makedirs(os.path.join(au.ART_CACHE, "arm64"), exist_ok=True)
+        with open(os.path.join(au.ART_CACHE, "arm64", "boot.art"), "wb") as f:
+            f.write(b"boot-image")
+        with open(os.path.join(au.ART_CACHE, "arm64", "base.odex"), "wb") as f:
+            f.write(b"old-oat")
+        fake_pre = self.t("fake-precompile.sh")
+        with open(fake_pre, "w") as f:
+            f.write('#!/bin/sh\nset -e\n'
+                    'test -f "$PRECOMPILE_APP_DIR/base.apk"\n'
+                    'test -f "$PRECOMPILE_APP_DIR/installed.json"\n'
+                    'test -f "$PRECOMPILE_ART_DIR/arm64/boot.art"\n'
+                    'printf "new-oat" > "$PRECOMPILE_ART_DIR/arm64/base.odex"\n'
+                    'printf "new-vdex" > "$PRECOMPILE_ART_DIR/arm64/base.vdex"\n'
+                    'printf "speedo" > "$PRECOMPILE_OVERRIDES_DIR/com.waze-${PRECOMPILE_VERSION_CODE}-speedometer.jar"\n')
+        os.chmod(fake_pre, 0o755)
+        sync_called = []
+        orig_compile = au.compile_app
+        au.compile_app = lambda: sync_called.append(True) or True
+        old_env = {k: os.environ.get(k) for k in ("APPUPDATE_PRECOMPILE_CMD", "APPUPDATE_OVERRIDE_DIR")}
+        os.environ["APPUPDATE_PRECOMPILE_CMD"] = fake_pre
+        os.environ["APPUPDATE_OVERRIDE_DIR"] = ov_dir
+        try:
+            self.connected = True  # car connected: download + precompile in background, do not stop app yet
+            au.cmd_run(True)
+            self.assertEqual(self.calls("appctl.log"), [])
+            self.assertTrue(au.precompiled_ready(VC))
+            with open(os.path.join(au.ART_CACHE, "arm64", "base.odex"), "rb") as f:
+                self.assertEqual(f.read(), b"old-oat")
+            # Now car disconnects: swap adopts precompiled ART files and skips synchronous compile_app()
+            self.connected = False
+            au.cmd_run(False)
+            self.assertEqual(sync_called, [])
+            self.assertEqual(self.state()["installed"]["versionCode"], VC)
+            with open(os.path.join(au.ART_CACHE, "arm64", "base.odex"), "rb") as f:
+                self.assertEqual(f.read(), b"new-oat")
+            with open(os.path.join(au.ART_CACHE, "arm64", "base.vdex"), "rb") as f:
+                self.assertEqual(f.read(), b"new-vdex")
+            self.assertTrue(os.path.isfile(os.path.join(ov_dir, "com.waze-%d-speedometer.jar" % VC)))
+            self.assertFalse(os.path.exists(os.path.join(au.STATE_DIR, "pending-precompile")))
+        finally:
+            au.compile_app = orig_compile
+            for k, v in old_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
