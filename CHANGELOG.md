@@ -15,6 +15,24 @@ version's.
 
 ## [Unreleased]
 
+### Waze has sound from the first start of the day
+
+*The speaker on the device (Settings > Sound > Pi speaker).*
+
+- After the car was parked for the night, Waze could start without sound on the speaker until the
+  device was restarted (restarting Waze did not help). The sound path was set up on the clock the
+  device was switched off with, and the time from the internet then moved it hours forward. The
+  sound path now waits for the right time too, like Waze, and is started again by itself when the
+  time comes only later.
+
+### The speaker keeps its volume
+
+*The speaker on the device.*
+
+- The speaker came up at the same volume at every start (half of its own scale on a Jabra Speak2),
+  whatever it was turned to with its own buttons. The device now remembers the level you last set
+  with the speaker's buttons and gives it back at the next start.
+
 ## [0.9.5] - 2026-12-10
 
 Saved logs reach the developer as your report, and two fixes for the diagnostics.

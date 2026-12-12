@@ -21,7 +21,8 @@ jack, else another ALSA output; WirePlumber's ALSA monitor sees them, HDMI exclu
 `pw-loopback` from the "android" sink's monitor into it, restarted when the choice changes (a USB card
 plugged in or out). Both ends of the loopback are passive: the card is opened only while the app
 plays, and suspends after. The speaker volume is the loopback's stream volume (cubic, as wpctl and
-Android's volume curves); the card itself is set to full once when chosen. In "pi" the car's stream
+Android's volume curves); the card itself gets the level the driver last gave it with its own
+buttons (LEVELS, kept across restarts; full until then) once it appears. In "pi" the car's stream
 carries nothing. What is chosen goes to STATUS for the API.
 """
 import asyncio
@@ -57,7 +58,29 @@ APP_SINK = SOURCE[:-len(".monitor")] if SOURCE.endswith(".monitor") else SOURCE
 OUTPUTS = ("car", "pi", "both")
 DEFAULT_SETTINGS = {"output": "car", "volume": 80}
 LOOPBACK = "teslalinux-speaker"  # pw-loopback's name: its streams are input.<name> and output.<name>
-CARD_SETTLE_S = 30.0  # after a card appears, a level below full is its power-up report, not the driver's
+CARD_SETTLE_S = 30.0  # after a card appears, a level other than the remembered one is its power-up report
+# the level the driver last gave each speaker with its own buttons, by its node name, across restarts
+LEVELS = os.environ.get("TESLALINUX_AUDIO_LEVELS", "/var/lib/teslalinux/state/audio-speakers.json")
+
+
+def read_levels(path=None):
+    try:
+        with open(path or LEVELS) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: float(v) for k, v in d.items() if isinstance(k, str) and isinstance(v, (int, float)) and 0 < v <= 1.5}
+
+
+def write_levels(levels, path=None):
+    path = path or LEVELS
+    try:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".audio-speakers")
+        with os.fdopen(fd, "w") as f:
+            json.dump(levels, f)
+        os.replace(tmp, path)
+    except OSError as e:
+        print("teslalinux-audio: speaker levels not written: %s" % e, flush=True)
 
 
 def read_settings(path=SETTINGS):
@@ -201,7 +224,8 @@ class Speaker:
     def __init__(self):
         self.proc = None
         self.target = None
-        self.full = {}          # output id -> when it was set to full volume after it appeared
+        self.full = {}          # output id -> when it appeared (its settle window starts)
+        self.levels = read_levels()  # speaker node name -> the driver's level (default full)
         self.volume_set = None  # (loopback node id, volume) last applied
 
     def running(self):
@@ -237,20 +261,30 @@ class Speaker:
         self.target = target
         print("teslalinux-audio: the app's sound plays on %s too" % target, flush=True)
 
-    async def apply_volume(self, graph, volume, target_id, now=None):
-        # The card plays at full; the speaker's level is the loopback stream's (Settings > Sound). A
-        # card WirePlumber just found starts at its default (0.4), and a USB speaker with its own
-        # volume (a Jabra Speak2) reports that level again a few seconds after it powers up, after
-        # this set it to full, which WirePlumber then saved as the card's level (seen: every restart
-        # left the speaker at -18 dB). So during CARD_SETTLE_S after it appeared, a card below full
-        # is put back to full; later changes (the speaker's own volume buttons) are the driver's.
+    async def apply_volume(self, graph, volume, target_id, now=None, target_name=None):
+        # The card's level is the driver's: the one they last gave the speaker with its own volume
+        # buttons (LEVELS, by speaker, kept across restarts), times the loopback stream's (Settings >
+        # Sound). Until they do, full: PipeWire's 1.0 is the card's 0 dB, which a speaker that goes
+        # louder than that (a Jabra Speak2) shows as half its own scale. Every start put it back there
+        # (Dec 2026: "the speaker comes up at 50% every time, though it should remember"); now the
+        # driver's last level comes back. A card WirePlumber just found starts at its default (0.4),
+        # and the Jabra reports its own power-up level again a few seconds after it appears (seen:
+        # -18 dB), so within CARD_SETTLE_S after it appears a level other than the driver's is put
+        # back; a change after that is the driver's buttons, and is remembered.
         if target_id is not None:
             now = time.monotonic() if now is None else now
+            name = target_name or graph.props(target_id).get("node.name") or str(target_id)
+            want = self.levels.get(name, 1.0)
             first = self.full.get(target_id)
             vol = graph.node_volume(target_id)
-            if first is None or (now - first < CARD_SETTLE_S and vol is not None and vol < 0.99):
-                if await run_quiet("wpctl", "set-volume", str(target_id), "1.0") == 0 and first is None:
+            settling = first is None or now - first < CARD_SETTLE_S
+            if first is None or (settling and vol is not None and abs(vol - want) > 0.01):
+                if await run_quiet("wpctl", "set-volume", str(target_id), "%.3f" % want) == 0 and first is None:
                     self.full[target_id] = now
+            elif vol is not None and abs(vol - want) > 0.01:
+                self.levels[name] = round(vol, 3)
+                write_levels(self.levels)
+                print("teslalinux-audio: %s at %d%% (its own buttons): remembered" % (name, round(vol * 100)), flush=True)
         oid = graph.node_id("output." + LOOPBACK)
         if oid is None or self.volume_set == (oid, volume):
             return
@@ -285,8 +319,9 @@ async def router(graph, changed):
             speakers = graph.speakers()
             choice = speakers[0] if speakers and s["output"] in ("pi", "both") else None
             await speaker.ensure(choice["name"] if choice else None)
-            await speaker.apply_volume(graph, s["volume"], choice["id"] if choice else None)
-            # forget cards that went away: one plugged in again starts at WirePlumber's default
+            await speaker.apply_volume(graph, s["volume"], choice["id"] if choice else None,
+                                       target_name=choice["name"] if choice else None)
+            # forget cards that went away: one plugged in again settles anew (its driver's level stays)
             ids = {sp["id"] for sp in speakers}
             speaker.full = {k: v for k, v in speaker.full.items() if k in ids}
             # the car's stream: only in "car" and "both"
