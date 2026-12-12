@@ -653,7 +653,7 @@ step_packages() {
     declare -A INSTALLED_PKGS=()
     local pkg st
     while IFS=$'\t' read -r pkg st; do
-      [[ "$st" == "ii" ]] && INSTALLED_PKGS["$pkg"]=1
+      [[ "$st" == ii* ]] && INSTALLED_PKGS["$pkg"]=1   # db:Status-Abbrev is "ii " (three columns)
     done < <(dpkg-query -W -f='${Package}\t${db:Status-Abbrev}\n' "${avail_want[@]}" 2>/dev/null || true)
     for p in "${avail_want[@]}"; do
       [[ -n "${INSTALLED_PKGS[$p]:-}" ]] || need+=("$p")
@@ -684,9 +684,12 @@ step_packages() {
     log "  all ${#avail_want[@]} runtime packages already installed"
   fi
   # Debian starts these with their default configs at install; ours are written below and they
-  # start at the next boot (the hotspot takes the Wi-Fi interface only then)
-  systemctl stop dnsmasq 2>/dev/null || true
-  systemctl stop nginx 2>/dev/null || true
+  # start at the next boot (the hotspot takes the Wi-Fi interface only then); with nothing installed
+  # now (an update) the running ones are ours and keep serving the car page
+  if [[ ${#need[@]} -gt 0 ]]; then
+    systemctl stop dnsmasq 2>/dev/null || true
+    systemctl stop nginx 2>/dev/null || true
+  fi
 }
 
 step_user() {
