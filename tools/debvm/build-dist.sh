@@ -139,8 +139,10 @@ fetch_r8() {
 }
 meson_build() { # srcdir prefix [meson options...]
   local s=$1 p=$2; shift 2
-  rm -rf "$s/builddir"
-  meson setup "$s/builddir" "$s" --prefix="$p" --libdir=lib -Dbuildtype="${BUILDTYPE:-release}" "$@"
+  if [[ "${NOCLEAN:-0}" != 1 || ! -f "$s/builddir/build.ninja" ]]; then
+    rm -rf "$s/builddir"
+    meson setup "$s/builddir" "$s" --prefix="$p" --libdir=lib -Dbuildtype="${BUILDTYPE:-release}" "$@"
+  fi
   ninja -C "$s/builddir" -j "$JOBS"
   meson install -C "$s/builddir" --quiet
 }
@@ -359,9 +361,11 @@ step_atl() {
   if [[ ! -d "$d/.git" ]] || [[ "$(git -C "$d" remote get-url origin)" != "$ATL_REPO" ]]; then
     rm -rf "$d"; git clone -q "$ATL_REPO" "$d"
   fi
-  git -C "$d" fetch -q origin 2>/dev/null || true
-  git -C "$d" checkout -q -f "$ATL_COMMIT"
-  git -C "$d" clean -q -fdx
+  if [[ "$(git -C "$d" rev-parse HEAD 2>/dev/null || true)" != "$ATL_COMMIT" ]]; then
+    git -C "$d" fetch -q origin 2>/dev/null || true
+    git -C "$d" checkout -q -f "$ATL_COMMIT"
+  fi
+  [[ "${NOCLEAN:-0}" == 1 ]] || git -C "$d" clean -q -fdx
   log "ATL at $(git -C "$d" rev-parse --short=12 HEAD)"
   # D8 for the Java code (the fork's -Dr8_jar)
   fetch_r8
@@ -455,6 +459,8 @@ step_mesa() {
     -Dopengl=true -Degl=enabled -Dgbm=enabled -Dglvnd=enabled -Dllvm=disabled -Dgallium-va=disabled \
     -Dvideo-codecs= -Dvalgrind=disabled -Dlibunwind=disabled -Dbuild-tests=false -Dtools=
   rm -rf "$PREFIX/mesa/include" "$PREFIX/mesa/lib/pkgconfig"
+  # Keep the tarball in $B; drop the unpacked build tree so CI caches stay compact.
+  rm -rf "$d"
   ls -la "$PREFIX/mesa/lib" | sed 's/^/  /'
 }
 
@@ -517,14 +523,14 @@ pins_of() { # what a step's stamp records: its pins plus the hash of the patches
     # BoringSSL's and ART's too: libjavacrypto links the one, compiles against the other's headers
     conscrypt) echo "$CONSCRYPT_COMMIT $BORINGSSL_COMMIT $ART_COMMIT $LIBCORE_COMMIT $CONSCRYPT_SYSTEM_CACERTS $(printf '%s' "$CONSCRYPT_ANNOTATIONS" | sha256sum | cut -c1-16) $(sha256sum "$DEBVM_PATCHES"/conscrypt-* 2>/dev/null | sha256sum | cut -c1-16)" ;;
     opensles) echo "$OPENSLES_COMMIT" ;;
-    atl) echo "$ATL_REPO $ATL_COMMIT $R8_VERSION" ;;
+    atl) echo "$ATL_REPO $ATL_COMMIT $R8_VERSION $ART_COMMIT $BIONIC_COMMIT $OPENSLES_COMMIT $WOLFSSL_TAG" ;;
     wayland) echo "$WAYLAND_TAG" ;;
     wayland-protocols) echo "$WAYLAND_PROTOCOLS_TAG" ;;
     libdrm) echo "$LIBDRM_TAG" ;;
     pixman) echo "${PIXMAN_TAG:-pixman-0.46.4}" ;;
     xkbcommon) echo "$XKBCOMMON_TAG" ;;
-    wlroots) echo "$WLROOTS_TAG" ;;
-    tacomp) echo "$(find "$TACOMP_SRC" -path "$TACOMP_SRC/build" -prune -o -type f -exec cat {} + 2>/dev/null | sha256sum | cut -c1-16)" ;;
+    wlroots) echo "$WLROOTS_TAG $WAYLAND_TAG $WAYLAND_PROTOCOLS_TAG $LIBDRM_TAG ${PIXMAN_TAG:-pixman-0.46.4} $XKBCOMMON_TAG" ;;
+    tacomp) echo "$WLROOTS_TAG $WAYLAND_TAG $WAYLAND_PROTOCOLS_TAG $LIBDRM_TAG $XKBCOMMON_TAG $(find "$TACOMP_SRC" -path "$TACOMP_SRC/build" -prune -o -type f -exec cat {} + 2>/dev/null | sha256sum | cut -c1-16)" ;;
     # the patches too, and tacomp's wayland (its scanner generates part of the build)
     mesa) echo "$MESA_VERSION $MESA_SHA256 ${TL_CPU_CFLAGS:-} $WAYLAND_TAG $(cat "$DEBVM_PATCHES"/mesa-*.patch 2>/dev/null | sha256sum | cut -c1-16)" ;;
     tlplay) echo "${TL_RUST_TARGET_CPU:-} $(find "$TLPLAY_SRC/src" "$TLPLAY_SRC/Cargo.toml" "$TLPLAY_SRC/Cargo.lock" -type f 2>/dev/null | sort | xargs cat 2>/dev/null | sha256sum | cut -c1-16)" ;;
@@ -532,13 +538,22 @@ pins_of() { # what a step's stamp records: its pins plus the hash of the patches
     cloudflared) echo "$CLOUDFLARED_VERSION $CLOUDFLARED_SHA256" ;;
   esac
 }
+# a step's stamp: its pins and its own code (with meson_build, which most steps use), so a build dir
+# restored from a cache (release.yml) redoes a step whose recipe changed although its pins did not
+stamp_of() {
+  printf '%s code=%s\n' "$(pins_of "$1")" "$(declare -f "step_$1" meson_build | sha256sum | cut -c1-16)"
+}
 run_step() {
-  local s=$1 force=$2 pins; pins="$(pins_of "$s")"
+  local s=$1 force=$2 pins; pins="$(stamp_of "$s")"
   if [[ $force == 0 && -f "$STAMPS/$s" && "$(cat "$STAMPS/$s")" == "$pins" ]]; then
     log "$s: done (same pins), skipped"; return 0
   fi
   log "$s: building (log $LOGS/$s.log)"
-  asroot ldconfig 2>/dev/null || true   # libraries installed by the previous step
+  if command -v flock >/dev/null 2>&1; then
+    ( flock -x 9; asroot ldconfig 2>/dev/null || true ) 9>"$B/.ldconfig.lock"
+  else
+    asroot ldconfig 2>/dev/null || true   # libraries installed by the previous step
+  fi
   local t0=$SECONDS
   # not `if ( ... )`: bash ignores errexit inside a condition, so a failing command would not end the step
   local rc=0
@@ -548,7 +563,7 @@ run_step() {
   set -e
   if [[ $rc == 0 ]]; then
     # recomputed: a step may create what its pins look at (coreoj keeps the unpatched jar)
-    pins_of "$s" > "$STAMPS/$s"
+    stamp_of "$s" > "$STAMPS/$s"
     log "$s: ok in $((SECONDS - t0)) s"
   else
     log "$s: FAILED after $((SECONDS - t0)) s; last lines of $LOGS/$s.log:"
@@ -563,18 +578,44 @@ case "${1:-all}" in
   status)
     for s in "${ALL[@]}"; do
       if [[ -f "$STAMPS/$s" ]]; then
-        [[ "$(cat "$STAMPS/$s")" == "$(pins_of "$s")" ]] && st="done" || st="stale"
+        [[ "$(cat "$STAMPS/$s")" == "$(stamp_of "$s")" ]] && st="done" || st="stale"
       else st="-"; fi
       printf '%-18s %s\n' "$s" "$st"
     done
     ;;
   all)
-    for s in "${ALL[@]}"; do
-      # tlplay is optional in `all`: the VM has no Rust toolchain by default (the release build has one)
-      if [[ $s == tlplay ]] && ! have_tlplay_inputs; then log "tlplay: skipped (no cargo or no source in $TLPLAY_SRC)"; continue; fi
-      if [[ $s == carkey ]] && ! have_carkey_inputs; then log "carkey: skipped (no Go or no source in $CARKEY_SRC)"; continue; fi
-      run_step "$s" "$FORCE"
-    done
+    if [[ "${BUILD_PARALLEL:-0}" == 1 ]]; then
+      # Run independent tracks in parallel: ATL stack, tacomp/wlroots/mesa stack, and Go/Rust/binary tools.
+      # Pre-fetch R8 once so concurrent Java steps never race on it.
+      fetch_r8
+      run_track() {
+        local step
+        for step in "$@"; do
+          if [[ $step == tlplay ]] && ! have_tlplay_inputs; then log "tlplay: skipped (no cargo or no source in $TLPLAY_SRC)"; continue; fi
+          if [[ $step == carkey ]] && ! have_carkey_inputs; then log "carkey: skipped (no Go or no source in $CARKEY_SRC)"; continue; fi
+          run_step "$step" "$FORCE"
+        done
+      }
+      half_jobs=$(( (JOBS + 1) / 2 ))
+      ( JOBS=$half_jobs run_track vixl wolfssl bionic opensles boringssl art libcored8 coreoj wolfjsse conscrypt atl ) &
+      p_atl=$!
+      ( JOBS=$half_jobs run_track wayland wayland-protocols libdrm pixman xkbcommon wlroots tacomp mesa ) &
+      p_disp=$!
+      ( run_track tlplay carkey cloudflared ) &
+      p_tools=$!
+      fail=0
+      wait "$p_atl" || fail=1
+      wait "$p_disp" || fail=1
+      wait "$p_tools" || fail=1
+      [[ $fail == 0 ]] || exit 1
+    else
+      for s in "${ALL[@]}"; do
+        # tlplay is optional in `all`: the VM has no Rust toolchain by default (the release build has one)
+        if [[ $s == tlplay ]] && ! have_tlplay_inputs; then log "tlplay: skipped (no cargo or no source in $TLPLAY_SRC)"; continue; fi
+        if [[ $s == carkey ]] && ! have_carkey_inputs; then log "carkey: skipped (no Go or no source in $CARKEY_SRC)"; continue; fi
+        run_step "$s" "$FORCE"
+      done
+    fi
     log "all steps done; prefix: $(du -sh "$PREFIX" | cut -f1)" ;;
   *)
     for s in "$@"; do

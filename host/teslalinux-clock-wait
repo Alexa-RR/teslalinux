@@ -47,7 +47,7 @@ if [[ -r $rtc ]]; then
 fi
 echo "$who: waiting up to ${cap} s for the car's or the network's time (no battery clock)" >&2
 t0=$(uptime_s)
-while (( $(uptime_s) - t0 < cap )) && [[ ! -e $synced && ! -e $car ]]; do sleep 0.25; done
+while (( $(uptime_s) - t0 < cap )) && [[ ! -e $synced && ! -e $car ]]; do sleep 0.1; done
 if [[ -e $car ]]; then
   echo "$who: clock set from the car's after $(( $(uptime_s) - t0 )) s" >&2
 elif [[ -e $synced ]]; then

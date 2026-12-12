@@ -14,6 +14,13 @@ if [ "$(id -u)" = 0 ]; then SUDO=""; else SUDO=sudo; fi
 if [ -z "${VERSIONS_ENV:-}" ]; then
   if [ $MODE = ci ]; then VERSIONS_ENV="$(cd "$(dirname "$0")" && pwd)/versions.env"; else VERSIONS_ENV="$HOME/versions.env"; fi
 fi
+if [ $MODE = ci ] && [ -f /etc/teslalinux-ci-stamp ]; then
+  want_stamp=$(cat "$0" "$VERSIONS_ENV" 2>/dev/null | sha256sum | cut -d' ' -f1)
+  if [ "$(cat /etc/teslalinux-ci-stamp 2>/dev/null)" = "$want_stamp" ]; then
+    log "CI image dependencies already provisioned (stamp match)"
+    exit 0
+  fi
+fi
 # shellcheck source=versions.env
 . "$VERSIONS_ENV"
 export DEBIAN_FRONTEND=noninteractive
@@ -22,33 +29,40 @@ if [ $MODE = vm ] && command -v cloud-init >/dev/null 2>&1; then
   log "waiting for cloud-init"
   $SUDO cloud-init status --wait >/dev/null 2>&1 || true
 fi
-$SUDO apt-get update -q
+[ "${SKIP_APT_UPDATE:-0}" = 1 ] || $SUDO apt-get update -q
 MISSING=""
-# install what exists; collect names this release does not have (reported at the end)
-inst() {
+PKGS=""
+collect() { PKGS="$PKGS $*"; }
+# Fast path: install everything in one apt-get invocation (one dpkg lock/trigger pass, no 75x
+# apt-cache fork loop). Fall back to per-package filtering only if a name is unavailable.
+inst_all() {
+  # shellcheck disable=SC2086
+  if $SUDO apt-get install -y -q --no-install-recommends $*; then
+    return 0
+  fi
   avail=""
-  for p in "$@"; do
+  for p in $*; do
     if apt-cache show "$p" >/dev/null 2>&1; then avail="$avail $p"; else MISSING="$MISSING $p"; fi
   done
   # shellcheck disable=SC2086
-  $SUDO apt-get install -y -q --no-install-recommends $avail
+  [ -z "$avail" ] || $SUDO apt-get install -y -q --no-install-recommends $avail
 }
 
 log "toolchain"
-inst \
+collect \
   build-essential gcc g++ clang make meson ninja-build cmake pkgconf autoconf automake libtool \
   git curl ca-certificates rsync python3 python3-mako zip unzip xz-utils zstd file patchelf \
   "$JDK_PKG" dpkg-dev fakeroot
 # tlplay (tools/appupdate, Rust; build-dist.sh step tlplay)
-inst cargo rustc libssl-dev
+collect cargo rustc libssl-dev
 # teslalinux-carkey (services/carkey, Go 1.23+; build-dist.sh step carkey)
-inst golang-go
+collect golang-go
 # ccache: build-dist.sh puts every compiler call through it (art_standalone alone is ~1,200 sources)
-inst ccache
-if [ $MODE = vm ]; then inst doas; fi
+collect ccache
+if [ $MODE = vm ]; then collect doas; fi
 
 log "ATL stack build deps (ATL doc/Build.md Debian list + art_standalone README + Alpine makedepends)"
-inst \
+collect \
   libasound2-dev libavcodec-dev libswscale-dev libcap-dev libdrm-dev libglib2.0-dev libgtk-4-dev \
   libgudev-1.0-dev libopenxr-dev libportal-dev libportal-gtk4-dev libsqlite3-dev libwebkitgtk-6.0-dev \
   libsecret-1-dev libfontconfig-dev libvulkan-dev wayland-protocols libwayland-dev libgtk4-layer-shell-dev \
@@ -60,21 +74,24 @@ inst \
   webp-pixbuf-loader
 
 log "tacomp private stack deps (wayland, libdrm, xkbcommon, wlroots 0.20 built from source)"
-inst \
+collect \
   libffi-dev libxml2-dev expat libpixman-1-dev libgbm-dev xkb-data bison flex \
   libwebsockets-dev libturbojpeg0-dev libjpeg62-turbo-dev libx264-dev linux-libc-dev hwdata glslang-tools
 
 log "the app's Mesa deps (build-dist.sh step mesa: v3d/vc4, EGL on Wayland, GBM, glvnd)"
-inst \
+collect \
   python3-yaml python3-packaging libglvnd-dev libwayland-egl-backend-dev libzstd-dev patch
 
 if [ $MODE = vm ]; then
   log "runtime for testing in the VM (llvmpipe, headless compositors, fonts)"
-  inst \
+  collect \
     mesa-utils libgl1-mesa-dri libegl-mesa0 libgles2 cage weston grim wl-clipboard wayland-utils \
     pipewire pipewire-pulse pipewire-alsa wireplumber dbus-user-session seatd \
     fonts-roboto fonts-noto-core fonts-noto-cjk fonts-dejavu-core \
     strace gdb htop tmux procps
+fi
+inst_all $PKGS
+if [ $MODE = vm ]; then
 
   # patch-core-oj.sh and the Alpine-era scripts call doas
   if ! sudo test -f /etc/doas.conf || ! sudo grep -q 'permit nopass atl' /etc/doas.conf; then

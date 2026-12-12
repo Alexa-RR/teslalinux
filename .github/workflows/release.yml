@@ -24,6 +24,7 @@ on:
       - "tools/atl-vm/patches/bionic_translation-*"
       - "tools/atl-vm/patches/atl-waze/bootcp/**"
       - "services/display/**"
+      - "services/carkey/**"
       - "tools/appupdate/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
@@ -47,7 +48,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 330
     container:
-      image: debian:trixie
+      image: ${{ vars.TL_CI_IMAGE || 'debian:trixie' }}
     env:
       DEBIAN_FRONTEND: noninteractive
       TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || inputs.tag }}
@@ -58,13 +59,28 @@ jobs:
     steps:
       - name: Tools the checkout and the cache need
         run: |
-          apt-get update -q
-          apt-get install -y -q --no-install-recommends git ca-certificates zstd
+          if ! command -v git >/dev/null || ! command -v zstd >/dev/null; then
+            apt-get update -q
+            apt-get install -y -q --no-install-recommends git ca-certificates zstd
+            touch /tmp/.apt-updated
+          fi
 
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
+      # keep apt downloads cached across runs when running on stock debian:trixie
+      - name: Cache apt packages
+        if: vars.TL_CI_IMAGE == ''
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /var/cache/apt/archives
+          key: apt-trixie-${{ hashFiles('tools/debvm/guest-provision.sh', 'tools/debvm/versions.env') }}
+          restore-keys: |
+            apt-trixie-
+
       - name: Build dependencies (tools/debvm/guest-provision.sh --ci)
-        run: sh tools/debvm/guest-provision.sh --ci
+        run: |
+          rm -f /etc/apt/apt.conf.d/docker-clean
+          SKIP_APT_UPDATE=$([ -f /tmp/.apt-updated ] && echo 1 || echo 0) sh tools/debvm/guest-provision.sh --ci
 
       # the release notes are the tag's section of CHANGELOG.md (checked before the long build, so a
       # missing or undated section fails in the first minutes); images point at the tag on GitHub
@@ -75,21 +91,33 @@ jobs:
           python3 tools/changelog/changelog.py notes "$TAG" --repo "$GITHUB_REPOSITORY" --require-date > out-dist/RELEASE-NOTES.md
           wc -l out-dist/RELEASE-NOTES.md
 
-      # sources (git clones of every pinned repo), the pinned r8.jar, cargo's registry and ccache:
-      # keyed by the pins, so a new pin set starts from the previous cache and refreshes it
+      # Fast runtime prefix + build stamps/intermediates (/opt/teslalinux, /github/home/build)
+      # cached separately from heavy source/ccache so tag releases and small service changes restore
+      # in seconds and skip unchanged steps in 0 s.
+      - name: Cache built prefix and stamps
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            /github/home/build
+            /opt/teslalinux
+          key: dist-prefix-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*', 'services/display/**', 'services/carkey/**', 'tools/appupdate/**') }}-${{ github.run_id }}
+          restore-keys: |
+            dist-prefix-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*', 'services/display/**', 'services/carkey/**', 'tools/appupdate/**') }}-
+            dist-prefix-
+
+      # Heavy source clones, cargo registry and ccache
       - name: Cache sources and compiler output
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             /github/home/src
             /github/home/atl-src
-            /github/home/build/r8-*.jar
             /github/home/.cargo/registry
             /github/home/.ccache
-          key: dist-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*') }}-${{ github.run_id }}
+          key: dist-src-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*') }}-${{ github.run_id }}
           restore-keys: |
-            dist-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*') }}-
-            dist-
+            dist-src-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*') }}-
+            dist-src-
 
       - name: Build into /opt/teslalinux (tools/debvm/build-dist.sh)
         env:

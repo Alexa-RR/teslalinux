@@ -162,9 +162,11 @@ case "${1:-}" in
   build)
     # the whole build detached (long steps go silent over ssh); poll with: vm-deb.sh ssh tail ~/build/build.out
     shift
+    noclean=0
+    if [[ "${1:-}" == --fast || "${1:-}" == --incremental ]]; then noclean=1; shift; fi
     for f in build-dist.sh versions.env; do bash "$VMMAC" push "$HERE/$f" "/home/atl/$f"; done
     bash "$0" push-patches; bash "$0" push-tacomp
-    exec bash "$VMMAC" ssh "chmod +x ~/build-dist.sh && mkdir -p ~/build && setsid sh -c '~/build-dist.sh ${*:-all} > ~/build/build.out 2>&1; echo exit \$? >> ~/build/build.out' < /dev/null > /dev/null 2>&1 &"
+    exec bash "$VMMAC" ssh "chmod +x ~/build-dist.sh && mkdir -p ~/build && setsid sh -c 'NOCLEAN=$noclean ~/build-dist.sh ${*:-all} > ~/build/build.out 2>&1; echo exit \$? >> ~/build/build.out' < /dev/null > /dev/null 2>&1 &"
     ;;
   ports)
     # the Mac ports the running VM forwards (written at start)

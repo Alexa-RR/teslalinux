@@ -450,7 +450,7 @@ resolve_dist() {
     *.xz) TAR_Z=--xz ;;
     *) die "unknown dist format: $DIST_FILE" ;;
   esac
-  local man; man=$(tar $TAR_Z -xOf "$DIST_FILE" --wildcards '*/MANIFEST' 2>/dev/null) || die "$DIST_FILE holds no MANIFEST"
+  local man; man=$(tar $TAR_Z -xOf "$DIST_FILE" --occurrence=1 --wildcards '*/MANIFEST' 2>/dev/null) || die "$DIST_FILE holds no MANIFEST"
   DIST_VERSION=$(sed -n 's/^version=//p' <<<"$man" | head -1)
   [[ "$DIST_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]] || die "bad dist version '$DIST_VERSION'"
   [[ "$(sed -n 's/^arch=//p' <<<"$man" | head -1)" == arm64 ]] || die "the dist is not for arm64"
@@ -640,25 +640,49 @@ step_dist() {
 
 step_packages() {
   export DEBIAN_FRONTEND=noninteractive
-  log "  apt-get update"
-  if ! run_progress "updating the package lists" apt-get update -q; then
-    tail -5 "$PROGRESS_OUT" | sed 's/^/  /'
-    rm -f "$PROGRESS_OUT"
-    die "apt-get update failed"
-  fi
-  rm -f "$PROGRESS_OUT"
-  local want=() avail=() missing=() p
+  local want=() avail_want=() need=() avail=() missing=() p
   read -r -a want <<<"$(manifest_get packages) ${RUNTIME_PKGS[*]}"
   for p in "${want[@]}"; do
     # never build tools or desktop compositors on the car
     case "$p" in *-dev|gcc|gcc-*|g++|g++-*|cpp|openjdk-*|default-jdk*|cage|weston) warn "  not installing build/desktop package $p"; continue ;; esac
-    if apt-cache show "$p" >/dev/null 2>&1; then avail+=("$p"); else missing+=("$p"); fi
+    avail_want+=("$p")
   done
-  if [[ ${#missing[@]} -gt 0 ]]; then
-    die "packages not available from this system's apt sources: ${missing[*]} (Raspberry Pi OS trixie arm64 has them; check /etc/apt/sources.list.d)"
+  # Fast path (release updates): check dpkg status in one call; if every runtime package is already
+  # installed, skip apt-get update, apt-cache show loops, and apt-get install completely.
+  if [[ ${#avail_want[@]} -gt 0 ]]; then
+    declare -A INSTALLED_PKGS=()
+    local pkg st
+    while IFS=$'\t' read -r pkg st; do
+      [[ "$st" == "ii" ]] && INSTALLED_PKGS["$pkg"]=1
+    done < <(dpkg-query -W -f='${Package}\t${db:Status-Abbrev}\n' "${avail_want[@]}" 2>/dev/null || true)
+    for p in "${avail_want[@]}"; do
+      [[ -n "${INSTALLED_PKGS[$p]:-}" ]] || need+=("$p")
+    done
   fi
-  log "  installing ${#avail[@]} packages"
-  apt-get install -y -q --no-install-recommends "${avail[@]}"
+  if [[ ${#need[@]} -gt 0 ]]; then
+    # If `prepare` already cached the .debs in /var/cache/apt/archives, install offline without apt-get update.
+    log "  installing ${#need[@]} missing package(s): ${need[*]}"
+    if ! apt-get install -y -q --no-install-recommends --no-download "${need[@]}" >/dev/null 2>&1; then
+      log "  apt-get update"
+      if ! run_progress "updating the package lists" apt-get update -q; then
+        tail -5 "$PROGRESS_OUT" | sed 's/^/  /'
+        rm -f "$PROGRESS_OUT"
+        die "apt-get update failed"
+      fi
+      rm -f "$PROGRESS_OUT"
+      if ! apt-get install -y -q --no-install-recommends "${need[@]}"; then
+        for p in "${need[@]}"; do
+          if apt-cache show "$p" >/dev/null 2>&1; then avail+=("$p"); else missing+=("$p"); fi
+        done
+        if [[ ${#missing[@]} -gt 0 ]]; then
+          die "packages not available from this system's apt sources: ${missing[*]} (Raspberry Pi OS trixie arm64 has them; check /etc/apt/sources.list.d)"
+        fi
+        apt-get install -y -q --no-install-recommends "${avail[@]}"
+      fi
+    fi
+  else
+    log "  all ${#avail_want[@]} runtime packages already installed"
+  fi
   # Debian starts these with their default configs at install; ours are written below and they
   # start at the next boot (the hotspot takes the Wi-Fi interface only then)
   systemctl stop dnsmasq 2>/dev/null || true
@@ -699,7 +723,9 @@ step_files() {
   # (host/teslalinux-android-cacerts), kept current after every update-ca-certificates
   put_file "$P/host/teslalinux-android-cacerts" /usr/local/bin/teslalinux-android-cacerts 0755
   put_str /etc/ca-certificates/update.d/teslalinux-android-cacerts 0755 '#!/bin/sh\n# teslalinux: the system CAs as /etc/ssl/certs/android for the apps (teslalinux-android-cacerts)\nexec /usr/local/bin/teslalinux-android-cacerts >/dev/null\n'
-  /usr/local/bin/teslalinux-android-cacerts || warn "the apps' CA store was not written (teslalinux-android-cacerts)"
+  if ! /usr/local/bin/teslalinux-android-cacerts --check >/dev/null 2>&1; then
+    /usr/local/bin/teslalinux-android-cacerts || warn "the apps' CA store was not written (teslalinux-android-cacerts)"
+  fi
   install -m 0644 "$P/services/gps/gps.py" "$P/services/audio/audio.py" "$P/services/api/api.py" "$P/services/api/tlprops.py" "$P/services/api/sentrylogs.py" "$LIB/"
   # PalGate gates (docs/GATES.md); the linked account lives in $STATE_DIR/gates, the service user's alone
   install -m 0644 "$P/services/gates/gates.py" "$P/services/gates/palgate.py" "$P/services/gates/tlqr.py" "$LIB/"
@@ -934,38 +960,43 @@ EOF
   # the hotspot's address is set at 6.7 s. A drop-in cannot take an After= away, so these are the
   # vendor units with only those targets removed, regenerated from them on every run (the step's
   # inputs include them); uninstall removes them and the vendor units apply again.
-  local u vendor tmp
+  local u
   for u in hostapd dnsmasq nginx; do
-    tmp=$(mktemp)
-    vendor=/usr/lib/systemd/system/$u.service
-    [[ -f $vendor ]] || vendor=/lib/systemd/system/$u.service
-    [[ -f $vendor ]] || continue
-    python3 - "$vendor" > "$tmp" <<'PY'
-import re, sys
-src = sys.argv[1]
-drop = {"network.target", "network-online.target"}
-out = ["# teslalinux (tools/pios/install.sh): %s without network.target / network-online.target" % src,
-       "# (the car's hotspot needs no uplink); regenerated from it on every install run"]
-section = ""
-for line in open(src).read().splitlines():
-    m = re.match(r"\s*\[(.+)\]\s*$", line)
-    if m:
-        section = m.group(1)
-    elif section == "Unit":
-        m = re.match(r"(After|Before|Wants|Requires|BindsTo|PartOf|Requisite)=(.*)$", line)
-        if m:
-            units = [w for w in m.group(2).split() if w not in drop]
-            if not units:
-                continue
-            line = "%s=%s" % (m.group(1), " ".join(units))
-    out.append(line)
-print("\n".join(out))
-PY
-    # a masked unit (Pi OS ships hostapd masked) is a /dev/null link at this very path
     if [[ -L /etc/systemd/system/$u.service ]]; then unit_set unmask "$u.service"; fi
-    put_file "$tmp" "/etc/systemd/system/$u.service" 0644
-    rm -f "$tmp"
   done
+  local tmpd; tmpd=$(mktemp -d)
+  python3 - "$tmpd" <<'PY'
+import os, re, sys
+out_dir = sys.argv[1]
+drop = {"network.target", "network-online.target"}
+for u in ("hostapd", "dnsmasq", "nginx"):
+    src = f"/usr/lib/systemd/system/{u}.service"
+    if not os.path.isfile(src):
+        src = f"/lib/systemd/system/{u}.service"
+    if not os.path.isfile(src):
+        continue
+    out = [f"# teslalinux (tools/pios/install.sh): {src} without network.target / network-online.target",
+           "# (the car's hotspot needs no uplink); regenerated from it on every install run"]
+    section = ""
+    for line in open(src).read().splitlines():
+        m = re.match(r"\s*\[(.+)\]\s*$", line)
+        if m:
+            section = m.group(1)
+        elif section == "Unit":
+            m = re.match(r"(After|Before|Wants|Requires|BindsTo|PartOf|Requisite)=(.*)$", line)
+            if m:
+                units = [w for w in m.group(2).split() if w not in drop]
+                if not units:
+                    continue
+                line = "%s=%s" % (m.group(1), " ".join(units))
+        out.append(line)
+    with open(os.path.join(out_dir, f"{u}.service"), "w") as f:
+        f.write("\n".join(out) + "\n")
+PY
+  for u in hostapd dnsmasq nginx; do
+    if [[ -f "$tmpd/$u.service" ]]; then put_file "$tmpd/$u.service" "/etc/systemd/system/$u.service" 0644; fi
+  done
+  rm -rf "$tmpd"
   put_str /etc/systemd/system/dnsmasq.service.d/teslalinux.conf 0644 '[Unit]\nAfter=teslalinux-ap-addr.service\nWants=teslalinux-ap-addr.service\n'
   put_str /etc/systemd/system/hostapd.service.d/teslalinux.conf 0644 '[Unit]\nAfter=teslalinux-ap-addr.service\nWants=teslalinux-ap-addr.service\n[Service]\nRestart=always\nRestartSec=1\n'
   # LTE: ModemManager off the critical path
@@ -999,14 +1030,13 @@ step_web() {
   for f in teslalinux-tls.inc teslalinux-mime.inc teslalinux-static.inc teslalinux-app.inc teslalinux-nocache.inc teslalinux-api.inc teslalinux-ws.inc; do
     track "/etc/nginx/$f"
   done
-  /usr/local/bin/teslalinux-render --root / --layout pios --env "$ENVF" --only web
-  /usr/local/bin/teslalinux-render --root / --layout pios --env "$ENVF" --only display
-  # everything once more, which also writes the stamp teslalinux-netconfig.service compares at boot
   /usr/local/bin/teslalinux-render --root / --layout pios --env "$ENVF" >/dev/null
   ln -sfn /etc/nginx/sites-available/teslalinux /etc/nginx/sites-enabled/teslalinux
   rm -f /etc/nginx/sites-enabled/default
-  nginx -t 2>&1 | sed 's/^/  /'
-  nginx -t >/dev/null 2>&1 || die "nginx -t failed"
+  local nginx_out
+  nginx_out=$(nginx -t 2>&1) || { printf '%s\n' "$nginx_out" | sed 's/^/  /'; die "nginx -t failed"; }
+  printf '%s\n' "$nginx_out" | sed 's/^/  /'
+  systemctl daemon-reload
   systemctl restart nginx
 }
 
@@ -1310,6 +1340,7 @@ step_boot() {
   block="# >>> teslalinux (tools/pios/install.sh rewrites this block) >>>
 [pi4]
 boot_delay=0
+boot_delay_ms=0
 disable_splash=1
 initial_turbo=60
 arm_boost=1"
@@ -1464,16 +1495,19 @@ doctor_static() {
   if [[ -L "$PREFIX" && -x "$PREFIX/bin/android-translation-layer" ]]; then ok "dist $(manifest_get version) at $(readlink -f "$PREFIX")"
   else bad "no dist at $PREFIX"; fi
   [[ -x "$PREFIX/tacomp/bin/tacomp" ]] && ok "tacomp" || bad "no $PREFIX/tacomp/bin/tacomp"
+  local elfs=()
   for f in "$PREFIX/bin/android-translation-layer" "$PREFIX/bin/dalvikvm" "$PREFIX/tacomp/bin/tacomp" "$PREFIX"/lib/art/*.so "$PREFIX"/lib/java/dex/*/natives/*.so; do
-    [[ -f "$f" ]] || continue
-    out=$(ldd "$f" 2>/dev/null | grep 'not found' || true)
-    [[ -z "$out" ]] || bad "$(basename "$f") misses libraries: $(echo "$out" | awk '{ print $1 }' | tr '\n' ' ')"
+    [[ -f "$f" ]] && elfs+=("$f")
   done
+  if [[ ${#elfs[@]} -gt 0 ]]; then
+    out=$(ldd "${elfs[@]}" 2>/dev/null | grep 'not found' || true)
+    [[ -z "$out" ]] || bad "missing libraries: $(echo "$out" | awk '{ print $1 }' | sort -u | tr '\n' ' ')"
+  fi
   [[ -e /dev/dri/renderD128 ]] && ok "GPU render node /dev/dri/renderD128" || meh "no /dev/dri/renderD128 (vc4-kms-v3d; after the reboot?)"
   [[ -e /dev/video11 ]] && ok "V4L2 M2M encoder /dev/video11" || meh "no /dev/video11 (bcm2835-codec; tacomp falls back to CPU JPEG)"
-  if nginx -t >/dev/null 2>&1; then ok "nginx -t"; else bad "nginx -t: $(nginx -t 2>&1 | tail -1)"; fi
-  python3 -c 'import websockets' 2>/dev/null && ok "python3-websockets" || bad "python3 cannot import websockets"
-  python3 -c 'import cryptography' 2>/dev/null && ok "python3-cryptography" || bad "python3 cannot import cryptography (PalGate gates, Grok's token check)"
+  local nginx_chk
+  if nginx_chk=$(nginx -t 2>&1); then ok "nginx -t"; else bad "nginx -t: $(printf '%s\n' "$nginx_chk" | tail -1)"; fi
+  python3 -c 'import websockets, cryptography' 2>/dev/null && ok "python3-websockets & cryptography" || bad "python3 cannot import websockets or cryptography (PalGate gates, Grok's token check)"
   [[ -x "$PREFIX/bin/teslalinux-carkey" ]] && ok "teslalinux-carkey installed" || meh "no $PREFIX/bin/teslalinux-carkey (Settings > Tesla cannot reach the car)"
   if [[ -e "$STATE_DIR/carkey/private.pem" ]]; then
     [[ "$(stat -c '%a %U' "$STATE_DIR/carkey/private.pem")" == "600 root" ]] && ok "car key root-only" || bad "$STATE_DIR/carkey/private.pem is not 0600 root"
@@ -1486,11 +1520,21 @@ doctor_static() {
     [[ "$(stat -c '%a %U:%G' "$ENVF")" == "640 root:tesla" ]] && ok "$ENVF mode 0640 root:tesla" || meh "$ENVF is $(stat -c '%a %U:%G' "$ENVF") (0640 root:tesla expected)"
     [[ "$(cfg AP_PSK)" != changeit ]] && ok "hotspot password set" || bad "AP_PSK is the placeholder 'changeit'"
   else bad "no $ENVF"; fi
-  local u st
-  for u in "${UNITS[@]}" hostapd.service dnsmasq.service nftables.service nginx.service teslalinux-ap-addr.service teslalinux-appupdate.timer; do
-    st=$(unit_state "$u")
-    [[ "$st" == enabled ]] || bad "$u is ${st:-missing}, not enabled"
-  done
+  local u st check_units=("${UNITS[@]}" hostapd.service dnsmasq.service nftables.service nginx.service teslalinux-ap-addr.service teslalinux-appupdate.timer)
+  local -a unit_states=()
+  mapfile -t unit_states < <(systemctl is-enabled "${check_units[@]}" 2>/dev/null || true)
+  if [[ ${#unit_states[@]} -eq ${#check_units[@]} ]]; then
+    local i
+    for i in "${!check_units[@]}"; do
+      st="${unit_states[$i]}"
+      [[ "$st" == enabled ]] || bad "${check_units[$i]} is ${st:-missing}, not enabled"
+    done
+  else
+    for u in "${check_units[@]}"; do
+      st=$(unit_state "$u")
+      [[ "$st" == enabled ]] || bad "$u is ${st:-missing}, not enabled"
+    done
+  fi
   ok "units checked"
   if [[ -f "$APPS/com.waze/base.apk" ]]; then ok "Waze $(sed -n 's/.*"versionName":"\([^"]*\)".*/\1/p' "$APPS/com.waze/installed.json" 2>/dev/null) installed"
   elif [[ -f "$STATE_DIR/appupdate/pending/base.apk" ]]; then ok "Waze staged; installs at the next start"

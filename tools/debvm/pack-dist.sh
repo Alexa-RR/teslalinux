@@ -98,17 +98,43 @@ EXCLUDES=(
 )
 rsync -a "${EXCLUDES[@]}" "$PREFIX/" "$D/"
 
-is_elf() { [[ -f "$1" && ! -L "$1" && "$(head -c 4 "$1" | od -An -tx1 | tr -d ' \n')" == 7f454c46 ]]; }
-mapfile -t ELFS < <(find "$D" -type f | sort | while read -r f; do is_elf "$f" && printf '%s\n' "$f"; done)
+if command -v python3 >/dev/null 2>&1; then
+  mapfile -t ELFS < <(python3 - "$D" <<'PY'
+import os, sys
+root = sys.argv[1]
+found = []
+for dirpath, _, files in os.walk(root):
+    for name in files:
+        p = os.path.join(dirpath, name)
+        if os.path.islink(p):
+            continue
+        try:
+            with open(p, "rb") as f:
+                if f.read(4) == b"\x7fELF":
+                    found.append(p)
+        except OSError:
+            pass
+for p in sorted(found):
+    print(p)
+PY
+)
+else
+  is_elf() { [[ -f "$1" && ! -L "$1" && "$(head -c 4 "$1" | od -An -tx1 | tr -d ' \n')" == 7f454c46 ]]; }
+  mapfile -t ELFS < <(find "$D" -type f | sort | while read -r f; do is_elf "$f" && printf '%s\n' "$f"; done)
+fi
 log "  ${#ELFS[@]} ELF files"
 if [[ $STRIP == 1 ]]; then
-  # tacomp's RUNPATH was set by patchelf, which strip can corrupt; it is small anyway
+  # tacomp's RUNPATH was set by patchelf, which strip can corrupt; it is small anyway.
+  # Cloudflare's release binary stays byte for byte the one its checksum names (versions.env).
+  STRIP_ELFS=()
   for f in "${ELFS[@]}"; do
-    [[ "$f" == "$D/tacomp/bin/tacomp" ]] && continue
-    # Cloudflare's release binary stays byte for byte the one its checksum names (versions.env)
-    [[ "$f" == "$D/bin/cloudflared" ]] && continue
-    chmod u+w "$f"; strip --strip-debug "$f"
+    [[ "$f" == "$D/tacomp/bin/tacomp" || "$f" == "$D/bin/cloudflared" ]] && continue
+    chmod u+w "$f"
+    STRIP_ELFS+=("$f")
   done
+  if [[ ${#STRIP_ELFS[@]} -gt 0 ]]; then
+    printf '%s\0' "${STRIP_ELFS[@]}" | xargs -0 -r -P "$(nproc 2>/dev/null || echo 4)" -n 16 strip --strip-debug
+  fi
 fi
 
 # ---------------------------------------------------------------- 2. the payload (repo files the installer uses)
@@ -291,7 +317,7 @@ cp "$M" "$OUT/MANIFEST"
 log "5/5 $TARBALL"
 rm -f "$OUT/$TARBALL"
 if [[ $EXT == tar.zst ]]; then
-  tar -C "$STAGE" --sort=name --owner=0 --group=0 --numeric-owner -cf - "$TOP" | zstd -q -19 -T0 -o "$OUT/$TARBALL"
+  tar -C "$STAGE" --sort=name --owner=0 --group=0 --numeric-owner -cf - "$TOP" | zstd -q -"${ZSTD_LEVEL:-19}" -T0 -o "$OUT/$TARBALL"
 else
   tar -C "$STAGE" --sort=name --owner=0 --group=0 --numeric-owner -cf - "$TOP" | xz -T0 -6 > "$OUT/$TARBALL"
 fi
