@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import shutil
 import struct
 import sys
@@ -429,6 +430,29 @@ class Decisions(unittest.TestCase):
         self.assertEqual(au.health_verdict(False, 5, 0, 900, 3), "wait")
         self.assertTrue(au.health_verdict(False, 901, 0, 900, 3).startswith("fail: no MainScreenVisible"))
         self.assertTrue(au.health_verdict(False, 30, 3, 900, 3).startswith("fail: the app crashed 3 times"))
+
+    def test_health_marker_follows_the_interface(self):
+        # Car mode runs the app headless: no MainScreenVisible, its map screen reaching ATL's car host
+        env = tempfile.NamedTemporaryFile("w", suffix=".env", delete=False)
+        self.addCleanup(os.unlink, env.name)
+        orig = au.INTERFACE_ENV
+        au.INTERFACE_ENV = env.name
+        self.addCleanup(setattr, au, "INTERFACE_ENV", orig)
+        env.write("# teslalinux app interface\nTESLALINUX_APP_INTERFACE=car\nTESLALINUX_MAP_COLOURS=graphite\n")
+        env.close()
+        pattern, name = au.health_marker()
+        self.assertEqual(name, "its car map screen")
+        line = ('I/ATLCarHost( 9794): [1/2] template: TemplateWrapper{currentTaskStep=0, id="4b53", '
+                'template=MapWithContentTemplate{actionStrip=ActionStrip{actions=[')
+        self.assertIsNotNone(re.search(pattern, line))
+        self.assertIsNone(re.search(pattern, 'I/ATLCarHost( 9794): template: TemplateWrapper{template=MessageTemplate{'))
+        self.assertTrue(au.health_verdict(False, 901, 0, 900, 3, marker_name=name).startswith("fail: no its car map"))
+        with open(env.name, "w") as f:
+            f.write("TESLALINUX_APP_INTERFACE=phone\n")
+        self.assertEqual(au.health_marker(), ("MainScreenVisible", "MainScreenVisible"))
+        os.unlink(env.name)
+        open(env.name, "w").close()
+        self.assertEqual(au.health_marker()[1], "MainScreenVisible")
 
 
 FAKE_TLPLAY = r'''#!/usr/bin/env python3
@@ -963,11 +987,13 @@ class StateMachine(unittest.TestCase):
         # compiled against one boot image; the runtime update swaps ART's cache before the install:
         # the precompiled code is not used, the install compiles instead
         os.makedirs(os.path.join(au.ART_CACHE, "arm64"), exist_ok=True)
-        boot = os.path.join(au.ART_CACHE, "arm64", "boot.art")
+        # the boot image under the name ART gives it in its cache
+        name = "opt@teslalinux@lib@art@..@java@dex@art@oat@boot.art"
+        boot = os.path.join(au.ART_CACHE, "arm64", name)
         with open(boot, "wb") as f:
             f.write(b"boot-image-A")
         # the "compiled code" names the boot image it was made against
-        fake_pre = self._fake_precompiler('cat "$PRECOMPILE_ART_DIR/arm64/boot.art" > "$PRECOMPILE_ART_DIR/arm64/base.odex"\n')
+        fake_pre = self._fake_precompiler('cat "$PRECOMPILE_ART_DIR/arm64/%s" > "$PRECOMPILE_ART_DIR/arm64/base.odex"\n' % name)
         self._with_env(APPUPDATE_PRECOMPILE_CMD=fake_pre, APPUPDATE_OVERRIDE_DIR=self.t("overrides"))
         sync_called = []
         orig_compile = au.compile_app

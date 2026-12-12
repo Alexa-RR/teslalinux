@@ -141,6 +141,11 @@ MAX_FILE_BYTES = int(E("APPUPDATE_MAX_FILE_BYTES", str(600 << 20)))
 DOWNLOAD_DEADLINE = int(E("APPUPDATE_DOWNLOAD_DEADLINE", "5400"))
 HEALTH_TIMEOUT = int(E("APPUPDATE_HEALTH_TIMEOUT", "900"))
 HEALTH_MARKER = E("APPUPDATE_HEALTH_MARKER", "MainScreenVisible")
+# the car interface (Settings > Waze interface > Car): the app runs headless for ATL's car-app host and
+# never shows its main screen, so MainScreenVisible never comes; its own map screen reaching the host
+# (ATLCarHost logs each template) is the same sign that it got through its start. A regex.
+CAR_HEALTH_MARKER = E("APPUPDATE_CAR_HEALTH_MARKER", r"ATLCarHost.*template=(NavigationTemplate|MapWithContentTemplate)")
+INTERFACE_ENV = E("APPUPDATE_INTERFACE_ENV", "/etc/teslalinux/interface.env")
 HEALTH_LOG_TAGS = E("APPUPDATE_HEALTH_LOG_TAGS", "*:d")
 HEALTH_ENV = E("APPUPDATE_HEALTH_ENV", "/run/teslalinux/appupdate-health.env")
 HEALTH_MAX_RESTARTS = int(E("APPUPDATE_HEALTH_MAX_RESTARTS", "3"))
@@ -894,7 +899,9 @@ def _runtime_id():
     boot = []
     for dirpath, _dirs, files in os.walk(ART_CACHE):
         for f in files:
-            if f.startswith("boot") or f == ".teslalinux":
+            # the boot image as ART names it in its cache: opt@teslalinux@...@art@oat@boot.art,
+            # boot-core-libart-hostdex.oat, ...
+            if re.search(r"(^|@)boot[-.]", f) or f == ".teslalinux":
                 path = os.path.join(dirpath, f)
                 try:
                     st = os.stat(path)
@@ -1141,7 +1148,7 @@ def install_pending(st, now):
     os.makedirs(os.path.dirname(HEALTH_ENV), exist_ok=True)
     with open(HEALTH_ENV, "w") as f:
         f.write("# teslalinux-appupdate: the launch after an update is checked for %s\nANDROID_LOG_TAGS=%s\n"
-                % (HEALTH_MARKER, HEALTH_LOG_TAGS))
+                % (health_marker()[1], HEALTH_LOG_TAGS))
     event(st, "installed", "installed %s (%s), was %s; ART cache cleared (%d files)%s; health check next"
           % (after.get("versionName"), after["versionCode"], before["versionCode"] if before else "none", n,
              ", precompiled" if precompiled else (", compiled" if compiled else "")), now)
@@ -1186,16 +1193,37 @@ def rollback(st, reason, now):
     return True
 
 
-def health_verdict(found_marker, elapsed, restarts, timeout=None, max_restarts=None):
+def app_interface():
+    """"car" or "phone" (the default): which interface the app runs in (teslalinux-set-app-interface)."""
+    try:
+        with open(INTERFACE_ENV) as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k == "TESLALINUX_APP_INTERFACE":
+                    return "car" if v.strip().strip("'\"") == "car" else "phone"
+    except OSError:
+        pass
+    return "phone"
+
+
+def health_marker():
+    """(regex, what it is called) the launch after an install must log, for the interface in use."""
+    if app_interface() == "car":
+        return CAR_HEALTH_MARKER, "its car map screen"
+    return re.escape(HEALTH_MARKER), HEALTH_MARKER
+
+
+def health_verdict(found_marker, elapsed, restarts, timeout=None, max_restarts=None, marker_name=None):
     """"ok", "wait" or "fail: why" for the launch after an install."""
     timeout = HEALTH_TIMEOUT if timeout is None else timeout
     max_restarts = HEALTH_MAX_RESTARTS if max_restarts is None else max_restarts
+    marker_name = marker_name or HEALTH_MARKER
     if found_marker:
         return "ok"
     if restarts >= max_restarts:
-        return "fail: the app crashed %d times without reaching %s" % (restarts, HEALTH_MARKER)
+        return "fail: the app crashed %d times without reaching %s" % (restarts, marker_name)
     if elapsed >= timeout:
-        return "fail: no %s within %d s" % (HEALTH_MARKER, timeout)
+        return "fail: no %s within %d s" % (marker_name, timeout)
     return "wait"
 
 
@@ -1208,10 +1236,13 @@ def unit_restarts():
 
 
 def marker_logged(since):
+    pattern, _name = health_marker()
     try:
+        # --case-sensitive: journalctl -g ignores case for an all-lowercase pattern only
         out = subprocess.run(["journalctl", "-u", APP_UNIT, "--since", "@%d" % since, "-o", "cat", "--no-pager",
-                              "-g", HEALTH_MARKER, "-n", "1", "-q"], capture_output=True, text=True, timeout=30)
-        return HEALTH_MARKER in out.stdout
+                              "--case-sensitive=yes", "-g", pattern, "-n", "1", "-q"],
+                             capture_output=True, text=True, timeout=30)
+        return re.search(pattern, out.stdout) is not None
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -1231,10 +1262,11 @@ def watch_health(st):
         h["windowStart"] = start
         save_state(st)
     r0 = unit_restarts()
-    log("health: waiting up to %d s for %s from %s %s" % (HEALTH_TIMEOUT, HEALTH_MARKER, PKG, h.get("versionName")))
+    marker_name = health_marker()[1]
+    log("health: waiting up to %d s for %s from %s %s" % (HEALTH_TIMEOUT, marker_name, PKG, h.get("versionName")))
     while True:
         now = time.time()
-        v = health_verdict(marker_logged(start - 2), now - start, unit_restarts() - r0)
+        v = health_verdict(marker_logged(start - 2), now - start, unit_restarts() - r0, marker_name=marker_name)
         if v == "ok":
             st["health"] = None
             shutil.rmtree(_p("data-before"), ignore_errors=True)
