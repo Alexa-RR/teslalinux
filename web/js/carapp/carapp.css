@@ -679,13 +679,10 @@
 }
 
 /* ==== the graphite look (Settings > Waze interface > Car interface style) ====================
-   A second look for the same templates, in the manner of current in-car navigation screens:
-   frosted light (day) or dark (night) cards with a 12 px radius, hairline dividers instead of
-   row fills, big distance numerals, frosted tile columns for the map buttons at the right edge,
-   blue only for primary actions. The renderer sets .carapp-graphite (and .carapp-night) on its
-   roots and changes structure in a few places (trip card, tile groups, lanes row, search card).
+   On the open map, the speed and next turn share the upper left. The trip panel sits
+   opposite them, moving to the left where the speedometer occupies the lower right.
    Sizes are in --g units: 1 px of a 1472x768 car display at 213 dpi, scaled with the density.
-   Text is Inter (fonts/Inter-*-car.woff2, OFL 1.1, fonts/Inter-OFL.txt). */
+   Use the in-car settings face when available, with the bundled Inter Car as fallback. */
 @font-face {
   font-family: "Inter Car";
   src: url("../../fonts/Inter-Regular-car.woff2") format("woff2");
@@ -700,26 +697,26 @@
 }
 
 .carapp-root.carapp-graphite, body.carapp-page-graphite #home-controls {
-  /* day */
-  --gr-card: rgba(250, 250, 251, 0.9);
-  --gr-card-solid: #f4f4f5;
-  --gr-tile: rgba(20, 20, 30, 0.055);
-  --gr-tile-strong: rgba(20, 20, 30, 0.09);
-  --gr-sel: rgba(20, 20, 30, 0.07);
-  --gr-text: #1d1d1f;
-  --gr-text-2: #5c5e63;
-  --gr-text-3: #8e9095;
-  --gr-icon: #6f7176;
-  --gr-divider: rgba(0, 0, 0, 0.085);
-  --gr-glyph: #1d1d1f;
-  --gr-blue: #3b6cf0;
-  --gr-blue-soft: #8fabf5;
-  --gr-blue-text: #2d61e6;
-  --gr-orange: #e08a00;
-  --gr-toggle-off: #d0d1d5;
-  /* a hairline ring and a soft drop: light cards over the light map read as floating cards */
-  --gr-shadow: 0 0 0 1px rgba(16, 18, 24, 0.09), 0 1px 3px rgba(16, 18, 24, 0.1), 0 8px 24px rgba(16, 18, 24, 0.14);
-  --gr-blur: blur(24px) saturate(1.2);
+  --gr-card: rgba(249, 249, 249, .89);
+  --gr-card-solid: #f4f4f4;
+  --gr-tile: rgba(27, 30, 34, .05);
+  --gr-tile-strong: rgba(27, 30, 34, .095);
+  --gr-sel: rgba(27, 30, 34, .09);
+  --gr-text: #202225;
+  --gr-text-2: #4c5055;
+  --gr-text-3: #666a70;
+  --gr-icon: #55595e;
+  --gr-divider: rgba(12, 16, 20, .11);
+  --gr-glyph: #17191b;
+  --gr-blue: #1769d9;
+  --gr-blue-soft: #87b6ef;
+  --gr-blue-text: #145fc2;
+  --gr-good: #187344;
+  --gr-orange: #cb7300;
+  --gr-toggle-off: #cacbce;
+  --gr-shadow: 0 1px 3px rgba(0, 0, 0, .09), 0 3px 12px rgba(0, 0, 0, .13);
+  --gr-blur: blur(16px);
+  --gr-halo: #f6f7f8;
   /* the rounded look's names, so its shared rules draw in these colours */
   --surface: var(--gr-card);
   --surface-raised: var(--gr-tile-strong);
@@ -729,36 +726,38 @@
   --accent: var(--gr-blue);
   --on-accent: #fff;
   --lift: var(--gr-shadow);
-  font-family: "Inter Car", "Roboto", Arial, sans-serif;
+  font-family: "DM Sans", "Inter Car", "Noto Sans Hebrew", "Roboto", Arial, sans-serif;
   color: var(--gr-text);
 }
 .carapp-root.carapp-graphite.carapp-night, body.carapp-page-graphite.carapp-page-night #home-controls {
-  --gr-card: rgba(38, 38, 40, 0.88);
-  --gr-card-solid: #242426;
-  --gr-tile: rgba(255, 255, 255, 0.07);
-  --gr-tile-strong: rgba(255, 255, 255, 0.11);
-  --gr-sel: rgba(255, 255, 255, 0.08);
-  --gr-text: #f3f3f4;
-  --gr-text-2: #b0b2b7;
-  --gr-text-3: #85878c;
-  --gr-icon: #b7b9bd;
-  --gr-divider: rgba(255, 255, 255, 0.085);
-  --gr-glyph: #f3f3f4;
+  --gr-card: rgba(35, 36, 40, .82);
+  --gr-card-solid: #232427;
+  --gr-tile: rgba(255, 255, 255, .065);
+  --gr-tile-strong: rgba(255, 255, 255, .115);
+  --gr-sel: rgba(255, 255, 255, .12);
+  --gr-text: #fafafa;
+  --gr-text-2: #d2d3d5;
+  --gr-text-3: #afb1b5;
+  --gr-icon: #d0d1d3;
+  --gr-divider: rgba(255, 255, 255, .13);
+  --gr-glyph: #fafafa;
   --gr-blue-soft: #2f4c94;
-  --gr-blue-text: #7aa0ff;
+  --gr-blue-text: #74b4ff;
+  --gr-good: #91dba8;
   --gr-orange: #f5a524;
   --gr-toggle-off: #5a5b5f;
-  --gr-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.35);
+  --gr-shadow: 0 2px 10px rgba(0, 0, 0, .38);
+  --gr-halo: #111319;
 }
 /* the host's sizes (set on the root by the renderer) in graphite measures, for everything under it */
 .carapp-root.carapp-graphite > * {
   --card-start: calc(var(--g) * 16);
   --card-top: calc(var(--g) * 16);
   --card-bottom: calc(var(--g) * 16);
-  --card-width: calc(var(--g) * 456);
-  --routing-card-width: calc(var(--g) * 456);
+  --card-width: min(calc(var(--g) * 416), calc(100% - var(--g) * 112));
+  --routing-card-width: calc(var(--g) * 360);
   --card-min-height: 0px;
-  --radius-card: calc(var(--g) * 12);
+  --radius-card: calc(var(--g) * 8);
   --radius-row: calc(var(--g) * 8);
   --touch-target: calc(var(--g) * 60);
   --action-height: calc(var(--g) * 60);
@@ -787,7 +786,14 @@
 .carapp-graphite .carapp-nav-title, .carapp-graphite .carapp-trip-top, .carapp-graphite .carapp-pill b,
 .carapp-graphite .carapp-row-text { font-variant-numeric: tabular-nums; }
 
-/* ---- cards: frosted, one radius, soft shadow ---- */
+/* Navigation refreshes in place. Keep the road still as layers change. */
+.carapp-graphite .carapp-layer.enter .carapp-card,
+.carapp-graphite .carapp-layer.enter .carapp-row,
+.carapp-graphite .carapp-layer.enter .carapp-strip,
+.carapp-graphite .carapp-maneuver > * { animation: none; }
+.carapp-graphite .carapp-clickable:active { transform: none; }
+
+/* ---- floating panels ---- */
 .carapp-graphite .carapp-card, .carapp-graphite .carapp-tiles, .carapp-graphite .carapp-strip > .carapp-fab,
 .carapp-graphite .carapp-pill, .carapp-graphite .carapp-toast, .carapp-graphite .carapp-alert {
   background: var(--gr-card);
@@ -802,7 +808,7 @@
    buttons' size and inset to the map buttons', placePageControls) */
 body.carapp-page-graphite #home-controls {
   gap: 0;
-  border-radius: calc(var(--hc-size) * 0.1875); /* 12 of a 64 g tile */
+  border-radius: calc(var(--hc-size) * 0.125); /* 8 of a 64 g tile */
   overflow: hidden;
   pointer-events: auto;
   background: var(--gr-card);
@@ -959,25 +965,83 @@ body.carapp-page-graphite .home-control-button.update .home-control-icon { color
 .carapp-graphite .carapp-layer.fullscreen .carapp-header-title { font-size: calc(var(--g) * 28); }
 .carapp-graphite .carapp-page { border-radius: calc(var(--g) * 12); background: var(--gr-tile-strong); }
 
-/* the search field: a plain line in the card's head, a blue caret */
+/* The idle search action and the live input occupy the same upper-left bar. */
+.carapp-graphite .carapp-card.navigate {
+  display: flex;
+  height: calc(var(--g) * 74);
+  overflow: hidden;
+}
+.carapp-graphite .navigate .carapp-action,
+.carapp-graphite .carapp-trip-actions .carapp-action {
+  background: transparent;
+  color: var(--gr-icon);
+  border-radius: 0;
+  padding: 0;
+  width: calc(var(--g) * 68);
+}
+.carapp-graphite .navigate .carapp-action:first-child {
+  flex: 1;
+  justify-content: flex-start;
+  gap: var(--pad-3);
+  padding-left: var(--pad-4);
+  font-size: calc(var(--g) * 22);
+  font-weight: 500;
+}
+.carapp-graphite .carapp-card.content.search {
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: visible;
+  pointer-events: none;
+}
+.carapp-graphite .search .carapp-content { gap: var(--pad-2); }
+.carapp-graphite .search .carapp-header, .carapp-graphite .search .carapp-body:not(:empty) {
+  background: var(--gr-card);
+  box-shadow: var(--gr-shadow);
+  border-radius: var(--radius-card);
+  -webkit-backdrop-filter: var(--gr-blur);
+  backdrop-filter: var(--gr-blur);
+  pointer-events: auto;
+}
+.carapp-graphite .search .carapp-header {
+  flex: none;
+  height: calc(var(--g) * 74);
+  padding-left: var(--pad-2);
+  border: 0;
+}
 .carapp-graphite .carapp-search-box {
-  height: calc(var(--g) * 76);
-  padding: 0 calc(var(--g) * 4) 0 calc(var(--g) * 2);
+  height: 100%;
+  padding: 0 var(--pad-2);
   border-radius: 0;
   background: transparent;
 }
 .carapp-graphite .carapp-search-box:focus-within { box-shadow: none; }
-.carapp-graphite .carapp-search-glyph { width: calc(var(--g) * 32); height: calc(var(--g) * 32); color: var(--gr-icon); }
-.carapp-graphite .carapp-search { font-size: calc(var(--g) * 25); font-weight: 500; caret-color: var(--gr-blue); }
+.carapp-graphite .carapp-search-glyph { color: var(--gr-icon); }
+.carapp-graphite .carapp-search { font-size: calc(var(--g) * 22); font-weight: 500; caret-color: var(--gr-blue); }
 .carapp-graphite .carapp-search::placeholder { color: var(--gr-text-3); }
-.carapp-graphite .carapp-card.search .carapp-header { padding-left: calc(var(--g) * 12); }
+.carapp-graphite .search .carapp-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.carapp-graphite .search .carapp-list > * { grid-column: 1 / -1; }
+.carapp-graphite .search .carapp-list .shortcut { grid-column: auto; order: -1; gap: var(--pad-2); }
+.carapp-graphite .search .shortcut::before { display: none; }
+.carapp-graphite .search .shortcut { border-bottom: 1px solid var(--gr-divider); }
+.carapp-graphite .search .carapp-row-title { font-weight: 500; }
 
-/* ---- navigation: one turn card (maneuver, lanes, then-step), the trip card ---- */
-.carapp-graphite .carapp-card.steps { padding: 0; --nav-large-image: calc(var(--g) * 56); }
+/* The turn, lanes and following maneuver share one panel. */
+.carapp-graphite.speed-corner .carapp-card.steps,
+.carapp-graphite.speed-corner .carapp-card.navigate {
+  left: calc(var(--g) * 132);
+  max-width: calc(100% - var(--g) * 244);
+}
+.carapp-graphite .carapp-card.steps {
+  padding: 0;
+  --nav-large-image: calc(var(--g) * 46);
+  max-width: calc(100% - var(--g) * 112);
+}
 .carapp-graphite .carapp-step.detailed {
-  min-height: calc(var(--g) * 100);
-  gap: calc(var(--g) * 18);
-  padding: calc(var(--g) * 10) calc(var(--g) * 20) calc(var(--g) * 10) calc(var(--g) * 22);
+  min-height: calc(var(--g) * 84);
+  gap: var(--pad-3);
+  padding: var(--pad-2) var(--pad-3);
   box-sizing: border-box;
 }
 .carapp-graphite .carapp-maneuver {
@@ -989,25 +1053,32 @@ body.carapp-page-graphite .home-control-button.update .home-control-icon { color
 }
 .carapp-graphite .carapp-maneuver .carapp-glyph { color: var(--gr-glyph); }
 .carapp-graphite .carapp-step-text { gap: calc(var(--g) * 2); }
-.carapp-graphite .carapp-nav-title { font-size: calc(var(--g) * 38); font-weight: 600; line-height: 1.13; letter-spacing: -0.01em; }
-.carapp-graphite .carapp-step-cue { font-size: calc(var(--g) * 21); font-weight: 500; line-height: 1.3; color: var(--gr-text-2); }
-.carapp-graphite .carapp-lanes, .carapp-graphite .carapp-step.compact { margin: 0 calc(var(--g) * 20); border-top: 1px solid var(--gr-divider); }
-.carapp-graphite .carapp-lanes { padding: calc(var(--g) * 6) 0; }
-.carapp-graphite .carapp-lanes .carapp-icon.lanes { margin: 0; height: calc(var(--g) * 48); }
+.carapp-graphite .carapp-nav-title { font-size: calc(var(--g) * 27); font-weight: 600; line-height: 1.15; }
+.carapp-graphite .carapp-step-cue { font-size: calc(var(--g) * 20); font-weight: 500; line-height: 1.25; color: var(--gr-text-2); }
+.carapp-graphite .carapp-lanes, .carapp-graphite .carapp-step.compact {
+  margin: 0;
+  border-top: 1px solid var(--gr-divider);
+}
+.carapp-graphite .carapp-lanes { display: flex; padding: var(--pad-1) var(--pad-3); }
+.carapp-graphite .carapp-lanes .carapp-icon.lanes { margin: 0; height: calc(var(--g) * 42); }
 .carapp-graphite .carapp-step.compact {
-  gap: calc(var(--g) * 18);
-  min-height: calc(var(--g) * 64);
-  padding: 0 calc(var(--g) * 4) 0 calc(var(--g) * 6);
+  gap: var(--pad-2);
+  min-height: calc(var(--g) * 52);
+  padding: 0 var(--pad-3);
   border-radius: 0;
   background: none;
   color: var(--gr-glyph);
 }
-.carapp-graphite .carapp-step.compact > .carapp-row-text:first-child { display: none; }
 .carapp-graphite .carapp-step.compact > .carapp-row-text {
-  font-size: calc(var(--g) * 21);
-  font-weight: 500;
+  font-size: calc(var(--g) * 18);
   color: var(--gr-text-2);
   -webkit-line-clamp: 1;
+}
+.carapp-graphite .carapp-step.compact > .carapp-row-text:first-child {
+  order: 1;
+  flex: none;
+  margin-left: auto;
+  color: var(--gr-text-3);
 }
 .carapp-graphite .carapp-icon.junction { width: auto; margin: calc(var(--g) * 4) calc(var(--g) * 20) calc(var(--g) * 20); border-radius: calc(var(--g) * 8); }
 .carapp-graphite .carapp-nav-message { padding: calc(var(--g) * 24); }
@@ -1023,59 +1094,95 @@ body.carapp-page-graphite .home-control-button.update .home-control-icon { color
    contrast check (carapp-renderer.js action) */
 .carapp-graphite:not(.carapp-night) .carapp-icon.light-tint { background-color: currentColor !important; }
 
+/* Leave room for the road down the middle and the map buttons at the right. */
 .carapp-graphite .carapp-card.travel.trip {
-  width: var(--card-width);
+  left: auto;
+  right: calc(var(--g) * 96);
+  width: var(--routing-card-width);
+  max-width: calc(100% - var(--g) * 112);
   min-width: 0;
   padding: 0;
   border-radius: var(--radius-card);
 }
+.carapp-graphite.speed-bottom .carapp-card.travel.trip { left: var(--card-start); right: auto; }
 .carapp-trip-top {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: calc(var(--g) * 16);
-  padding: calc(var(--g) * 16) calc(var(--g) * 22);
+  flex-wrap: wrap;
+  gap: var(--pad-0) var(--pad-2);
+  padding: var(--pad-2) var(--pad-3);
   white-space: nowrap;
 }
-.carapp-trip-eta { font-size: calc(var(--g) * 26); font-weight: 600; }
-.carapp-trip-rest { display: flex; align-items: baseline; gap: calc(var(--g) * 18); font-size: calc(var(--g) * 21); color: var(--gr-text-2); }
-.carapp-trip-rest b { font-weight: 600; color: var(--gr-text); }
+.carapp-trip-eta { font-size: calc(var(--g) * 22); font-weight: 600; }
+.carapp-trip-rest { display: flex; align-items: baseline; gap: var(--pad-3); font-size: calc(var(--g) * 19); color: var(--gr-text-2); }
+.carapp-trip-rest b { font-weight: 500; }
+.carapp-graphite .carapp-card.trip .carapp-trip-text {
+  font-weight: 400;
+  opacity: 1;
+  padding-inline: var(--pad-3);
+  text-align: left;
+}
+.carapp-trip-track {
+  height: calc(var(--g) * 3);
+  position: relative;
+  margin-inline: var(--pad-2);
+  background: linear-gradient(to right, var(--gr-divider) var(--travelled), var(--gr-blue-text) var(--travelled));
+}
+.carapp-trip-track::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: var(--travelled);
+  transform: translate(-50%, -50%);
+  width: calc(var(--g) * 14);
+  height: calc(var(--g) * 14);
+  clip-path: polygon(0 5%, 100% 50%, 0 95%, 20% 50%);
+  background: #f33b42;
+}
+.carapp-trip-actions {
+  display: grid;
+  border-top: 1px solid var(--gr-divider);
+  grid-template-columns: calc(var(--g) * 68) 1fr calc(var(--g) * 68);
+  grid-template-rows: var(--touch-target);
+}
+.carapp-trip-track + .carapp-trip-actions { border-top: 0; }
 .carapp-trip-end {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: calc(var(--g) * 62);
-  border-top: 1px solid var(--gr-divider);
-  font-size: calc(var(--g) * 20);
+  color: var(--gr-text);
+  font-size: calc(var(--g) * 19);
   font-weight: 500;
 }
+.carapp-trip-actions .carapp-action:last-child { grid-column: 3; }
+.carapp-graphite .navigate .carapp-clickable:active,
+.carapp-graphite .carapp-trip-actions .carapp-clickable:active { background: var(--gr-sel); }
 
 /* ---- map buttons: frosted tile columns at the right edge ---- */
-.carapp-graphite .carapp-strip { gap: calc(var(--g) * 16); padding: var(--card-top) var(--card-start); align-items: flex-end; }
+.carapp-graphite .carapp-strip { gap: var(--pad-2); padding: var(--card-top) var(--card-start); align-items: flex-end; }
 .carapp-graphite .carapp-strip.top.column { flex-direction: column; }
 .carapp-tiles {
   display: flex;
   flex-direction: column;
-  padding: calc(var(--g) * 4) 0;
-  border-radius: calc(var(--g) * 12);
+  padding: 0;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 .carapp-tiles:empty { display: none; }
 .carapp-graphite .carapp-fab {
   min-width: calc(var(--g) * 64);
-  height: calc(var(--g) * 60);
+  height: calc(var(--g) * 64);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: var(--gr-icon);
 }
 .carapp-graphite .carapp-fab.primary { background: transparent; color: var(--gr-blue); }
-.carapp-graphite .carapp-tiles > .carapp-fab.with-title, .carapp-graphite .carapp-strip > .carapp-fab {
-  height: calc(var(--g) * 64);
-}
-.carapp-graphite .carapp-tiles:has(> .with-title) { padding: 0; }
 .carapp-graphite .carapp-fab.with-title { padding: 0 calc(var(--g) * 22); font-size: calc(var(--g) * 20); font-weight: 600; color: var(--gr-text); }
-.carapp-graphite .carapp-strip > .carapp-fab { border-radius: calc(var(--g) * 12); }
+.carapp-graphite .carapp-strip > .carapp-fab { border-radius: var(--radius-card); }
 .carapp-graphite .carapp-fab.carapp-clickable:active { background-color: var(--gr-sel); }
 
 /* ---- the next step over side panels, toasts, alerts ---- */
@@ -1085,8 +1192,8 @@ body.carapp-page-graphite .home-control-button.update .home-control-icon { color
   box-sizing: border-box;
   gap: calc(var(--g) * 16);
   padding: 0 calc(var(--g) * 26) 0 calc(var(--g) * 20);
-  max-width: calc(100% - var(--card-start) * 4 - var(--card-width) - var(--g) * 64);
-  border-radius: calc(var(--g) * 12);
+  max-width: calc(100% - var(--card-start) * 4 - var(--card-width) - var(--g) * 128);
+  border-radius: var(--radius-card);
   font-size: calc(var(--g) * 22);
   font-weight: 500;
   color: var(--gr-glyph);
@@ -1098,14 +1205,14 @@ body.carapp-page-graphite .home-control-button.update .home-control-icon { color
 .carapp-graphite .carapp-toast {
   bottom: var(--card-bottom);
   padding: calc(var(--g) * 15) calc(var(--g) * 24);
-  border-radius: calc(var(--g) * 12);
+  border-radius: var(--radius-card);
   font-size: calc(var(--g) * 18);
   font-weight: 500;
 }
 .carapp-graphite .carapp-alert {
   width: calc(var(--g) * 440);
   padding: 0;
-  border-radius: calc(var(--g) * 12);
+  border-radius: var(--radius-card);
 }
 .carapp-graphite .carapp-alert-top { gap: calc(var(--g) * 16); padding: calc(var(--g) * 14) calc(var(--g) * 12) calc(var(--g) * 14) calc(var(--g) * 20); }
 .carapp-graphite .carapp-alert-top > .carapp-icon { color: var(--gr-text); }
@@ -1217,6 +1324,31 @@ body.carapp-page-graphite .home-control-button.update .home-control-icon { color
 .carapp-graphite .carapp-speed.over .unit { color: #d92d20; }
 .carapp-graphite.carapp-night .carapp-speed.over { color: #ff6a5f; box-shadow: inset 0 0 0 calc(var(--g) * 3) #ff6a5f, var(--gr-shadow); }
 .carapp-graphite.carapp-night .carapp-speed.over .unit { color: #ff6a5f; }
+/* The open map leaves the speed unboxed, with a contrast halo over streets and labels. */
+.carapp-graphite .carapp-speedo.corner {
+  left: var(--card-start);
+  top: var(--card-top);
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  gap: var(--pad-3);
+  padding-left: var(--pad-0);
+}
+.carapp-graphite .corner .carapp-speed, .carapp-graphite .corner .carapp-speed.over {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  width: auto;
+  height: auto;
+  align-items: flex-start;
+  text-shadow: 0 0 3px var(--gr-halo), 0 1px 8px var(--gr-halo), 0 0 16px var(--gr-halo);
+  -webkit-text-stroke: calc(var(--g) * 2) var(--gr-halo);
+  paint-order: stroke fill;
+}
+.carapp-graphite .corner .carapp-speed .number { font-size: calc(var(--g) * 64); font-weight: 400; letter-spacing: -.06em; }
+.carapp-graphite .corner .carapp-speed.wide .number { font-size: calc(var(--g) * 50); }
+.carapp-graphite .corner .carapp-speed .unit { font-size: calc(var(--g) * 17); font-weight: 500; color: inherit; }
+.carapp-graphite .corner .carapp-speed-limit { zoom: .8; }
 /* by night the sign's white is dimmed a little, as a lit sign at night */
 .carapp-graphite.carapp-night .carapp-speed-limit { background: #ececec; box-shadow: 0 0 0 calc(var(--g) * 1.5) #ececec, 0 calc(var(--g) * 2) calc(var(--g) * 8) rgba(0, 0, 0, 0.5); }
 .carapp-graphite.carapp-night .carapp-speed-limit.us { box-shadow: 0 0 0 calc(var(--g) * 2.5) #ececec, 0 calc(var(--g) * 2) calc(var(--g) * 8) rgba(0, 0, 0, 0.5); }

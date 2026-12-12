@@ -82,15 +82,16 @@
    */
   const PRESETS = {
     day: {
-      fromRoute: "#711ed4", toRoute: "#2f64e8", fromBg: "#f4f9f4", toBg: "#e4e5e7",
-      curve: [[0, 0], [0.47, 0.42], [0.70, 0.72], [0.86, 0.82], [0.95, 0.895], [1, 0.905]],
-      surfChroma: 0.15, tint: "#e4e5e7", keepC: [0.16, 0.26],
+      fromRoute: "#711ed4", toRoute: "#106de0", fromBg: "#f4f9f4", toBg: "#dedfe0",
+      // Streets are a little darker than the land in the stream. Lift that band to off-white.
+      curve: [[0, 0], [0.47, 0.36], [0.58, 0.70], [0.84, 0.98], [0.96, 0.875], [1, 0.88]],
+      surfChroma: 0.12, tint: "#dedfe0", keepC: [0.16, 0.26],
       routeBand: [35, 20], routeC: [0.05, 0.12], routeCentreShift: -5,
     },
     night: {
-      fromRoute: "#2dddff", toRoute: "#2f64e8", fromBg: "#232b38", toBg: "#2f3032",
-      curve: [[0, 0], [0.17, 0.19], [0.33, 0.28], [0.58, 0.40], [0.84, 0.64], [1, 0.92]],
-      surfChroma: 0.12, tint: "#2f3032", keepC: [0.17, 0.27],
+      fromRoute: "#2dddff", toRoute: "#2286ee", fromBg: "#232b38", toBg: "#202227",
+      curve: [[0, 0], [0.17, 0.133], [0.33, 0.27], [0.58, 0.48], [0.84, 0.74], [1, 0.94]],
+      surfChroma: 0.08, tint: "#202227", keepC: [0.17, 0.27],
       routeBand: [22, 12], routeC: [0.17, 0.26], routeCentreShift: 0,
     },
   };

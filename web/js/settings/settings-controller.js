@@ -244,6 +244,7 @@
     async initialize() {
       UI.mount(this.page);
       this._bindHeader();
+      if (TAHtml.SettingsAppearance) this.appearance = new TAHtml.SettingsAppearance(this);
       this._applyTheme();
       global.addEventListener("teslalinux-carapp-look", () => this._applyTheme());
       this._renderSidebar();
@@ -554,13 +555,17 @@
       if (car && car.mode === "car" && typeof car.isNight === "function") {
         this.page.dataset.theme = car.isNight() ? "night" : "day";
       } else {
-        delete this.page.dataset.theme;
+        const mode = this.appearance?.settingsTheme;
+        if (mode) this.page.dataset.theme = mode;
+        else delete this.page.dataset.theme;
       }
     }
 
     _renderSidebar() {
+      this.appearance?.updateHeader();
+      const sections = this.appearance ? this.appearance.navigation() : this.sections;
       this.sidebar.replaceChildren(
-        ...this.sections.map((section) =>
+        ...sections.map((section) =>
           h(
             "button",
             {
@@ -571,7 +576,7 @@
             },
             icon(section.icon),
             h("span", { class: "rail-label" }, section.title),
-            h("span", { class: "rail-value" }, this._railValue(section.id)),
+            this.appearance?.inCar ? null : h("span", { class: "rail-value" }, this._railValue(section.id)),
             this._railDot(section.id) ? h("span", { class: "rail-dot", "aria-label": "Needs attention" }) : null,
           ),
         ),
@@ -802,7 +807,10 @@
      */
     async _displaySection(token) {
       const api = this.apiClient;
-      const [raw, gpu] = await Promise.all([api.fetchDisplayState(), api.fetchGpuSpeed().catch(() => null)]);
+      // The local appearance picker must work even when the display service is unavailable.
+      const appearance = this.appearance?.displayGroup();
+      const [raw, gpu] = await Promise.all([api.fetchDisplayState().catch(() => null), api.fetchGpuSpeed().catch(() => null)]);
+      if (!raw) return [appearance, UI.warnbox("The device did not return the picture settings.")];
       const ds = this._normalizeDisplayState(raw);
       this.cache.display = ds;
       if (gpu) this.cache.gpu = gpu;
@@ -948,11 +956,12 @@
           UI.row({ id: "display.responsive", title: "Follow the window size", control: UI.value(ds.isResponsive === 1 ? "On" : "Off") }),
         ];
         return [
+          appearance,
           UI.group("Picture", fixed, "The format, resolution and window size are changed on the car's screen: its browser decodes the picture and gives it its size."),
           UI.group("Smoothness", smooth),
         ];
       }
-      return [UI.group("Picture", [rr, sr, qr, ar]), UI.group("Smoothness", smooth)];
+      return [appearance, UI.group("Picture", [rr, sr, qr, ar]), UI.group("Smoothness", smooth)];
     }
 
     // ------------------------------------------------------------------ Connections
@@ -2697,8 +2706,8 @@
           stack: true,
           control: UI.segmented(
             [
-              { value: "bottomRight", label: "Bottom right", caption: "beside the map buttons, default" },
-              { value: "topLeft", label: "Under the directions", caption: "top left" },
+              { value: "bottomRight", label: "Bottom right", caption: "Beside the map buttons" },
+              { value: "topLeft", label: "Top left", caption: look.style === "graphite" ? "Beside the directions" : "Under the directions" },
             ],
             look.speedometerPosition || "bottomRight",
             (v) => UI.save(spp, () => car.setLook({ speedometerPosition: v }), "Applied"),
@@ -2717,7 +2726,7 @@
           stack: true,
           chips: [UI.CHIP.custom("chip--restart", "restart_alt", "Graphite restarts Waze")],
           more: [
-            "Graphite: Waze's own map recoloured when it starts, grey land, white roads by day and dark roads by night, a blue route. Muted: this screen tones Waze's map down (with the Graphite panels). Waze's own: as Waze draws it.",
+            "Graphite recolours Waze’s map when it starts. Streets stand out against pale grey by day and charcoal at night. The route is blue. Muted tones down the map on this screen with the Graphite panels. Waze’s own keeps the original colours.",
           ],
           control: UI.tiles(
             [
@@ -3162,20 +3171,25 @@
      * a moment to connect.
      */
     _soundTestRow(out, conf) {
-      const api = this.apiClient;
       const r = UI.row({
         id: "sound.test",
         title: "Test sound",
         more: "Plays a short chime from the Pi the way Waze's voice goes. Hear it but not Waze? Then the sound path works and Waze is not playing.",
       });
       const btn = UI.button("Play", null, null, "volume_up");
+      this._bindSoundTest(btn, UI.status(r), out, conf);
+      UI.setControl(r, btn);
+      return r;
+    }
+
+    _bindSoundTest(btn, st, out, conf) {
+      const api = this.apiClient;
       btn.addEventListener("click", async () => {
-        const st = UI.status(r);
         const o = this.cache.audio || out;
         const car = o.output !== "pi";
         const browserOn = !conf || utils.toInt(conf["persist.tesla-android.browser_audio.is_enabled"], 1) === 1;
         if (o.output === "car" && !browserOn) {
-          st.err("Sound in the car's browser is off: turn it on below.");
+          st.err("Sound in the car's browser is off. Turn it on in Sound.");
           return;
         }
         if (o.output === "pi" && !o.speaker) {
@@ -3208,8 +3222,6 @@
           btn.disabled = false;
         }
       });
-      UI.setControl(r, btn);
-      return r;
     }
 
     _voiceOn() {
@@ -3355,6 +3367,8 @@
       keep("release", release);
       this._cacheAt = Date.now();
       this._renderSidebar();
+      // Controls must only offer writes against a fresh reading, not an older rail value.
+      return { audio, config };
     }
 
     _refreshCacheSoon() {
