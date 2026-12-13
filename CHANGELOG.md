@@ -15,6 +15,20 @@ version's.
 
 ## [Unreleased]
 
+### Fixed
+
+- With the Car interface, the car page no longer keeps retrying its voice connection after Waze
+  starts. ATL's speech service opened with Waze's phone screen, which the Car interface never
+  shows, so until the first voice search the page knocked on a closed port every few seconds.
+
+### Platform
+
+- ATL's car-app host serves the suggestion host (`ISuggestionHost`: `suggestions` on
+  `/sockets/carapp`, a tapped one comes back as `suggestion`) and `CarContext.startCarApp` /
+  `CarPendingIntent` (`IStartCarApp`). In ATL, `PendingIntent` is `Parcelable` (a binder token, as
+  in AOSP), and an explicit broadcast (one naming a component) reaches only the manifest receiver
+  it names.
+
 ## [1.0.0] - 2026-12-13
 
 teslalinux 1.0: newer Waze, the settings on your phone, and quicker updates and starts.

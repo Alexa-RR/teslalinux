@@ -141,6 +141,10 @@ Host to page:
 - `{"type":"toast","text":S,"long":B}`: `CarToast` (2 s, or 3.5 s when long).
 - `{"type":"alert","alert":A}`: an `Alert` (car API 5), its callbacks valid until the next alert;
   `{"type":"alertDismiss","id":N}`: the app took it back (`AppManager.dismissAlert`).
+- `{"type":"suggestions","suggestions":[S,...]}`: the app's suggestions
+  (`SuggestionManager.updateSuggestions`, car API 5): `Suggestion` models as above (`identifier`,
+  `title`, `subtitle`, `icon`; their icons sent first), each valid until the next list. State, sent
+  to every new page after the trip. Waze 5.29 suggests Home and Work when they are saved.
 
 Page to host:
 - `{"type":"click","cb":ID}`: an action, row or item tapped (`OnClickDelegate`).
@@ -178,6 +182,10 @@ Page to host:
   `geo:LAT,LON?q=LAT,LON`; the app's `Session.onNewIntent` gets it (Waze searches the query and
   starts driving). Answered with `navigateResult` when it carries an `id` (not `ok` for a URI that
   is not `geo:`, or before the app's car session runs).
+- `{"type":"suggestion","id":ID}`: a suggestion tapped, by its `identifier`. The host sends its
+  `PendingIntent` as a car's host does, with the `IStartCarApp` binder in the fill-in intent
+  (`androidx.car.app.extra.START_CAR_APP_BINDER_KEY`), for `CarPendingIntent`s that open the app's
+  car screen. An id not in the current list is ignored.
 - `{"type":"hold","on":B,"id":N?}`: the page works on the app's screens out of the driver's sight
   (Grok's `search_places`, `services/grok/waze.py`): while it holds, new templates go to it alone
   and every other page keeps the template it shows (a page that connects meanwhile gets that one).
