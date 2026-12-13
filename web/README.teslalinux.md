@@ -82,7 +82,12 @@ Changes from upstream:
   * **Updates** also shows a release being made ready in the background ("preparing") and one
     that is ready (switching takes about a minute). The car page itself shows a notice once per
     ready release (`js/core/update-notice.js`, docs/SYSTEM-UPDATES.md): in Drive it only tells,
-    parked it offers Switch now.
+    parked it offers Switch now. Once the device runs a release, the car page shows What's new
+    once per browser (`js/core/whats-new.js`, `css/whats-new.css`, screenshots in
+    `whatsnew/<version>/`): slides of the release's main changes, in the In-car settings' look,
+    never while the car moves (Drive or Reverse on the Tesla link, the car interface's driving
+    restrictions, or the browser's own speed), and stepping aside if it starts moving.
+    `?whatsnew` in the address shows it at once.
   * **Tesla** (`js/settings/settings-tesla.js`, `/api/carLink`, docs/TESLA-LINK.md): the car's VIN,
     pairing the device as a read-only key (the car's add-key prompt and the key card), the link's
     state and the route on the car's screen, Waze following that route, and Position: the browser's

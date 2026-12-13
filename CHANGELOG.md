@@ -105,6 +105,13 @@ phone, and quicker updates and starts.
 - When nothing else is on the map, Waze's suggestions (Home and Work) sit under Navigate. A tap
   starts the drive there, as on an Android Auto screen.
 
+### What's new
+
+*The car's screen, once, after the update.*
+
+- The first time the car page opens on 1.0, a few slides show what changed. They never appear
+  while the car is moving, and each browser sees them once.
+
 ### Fixed
 
 - With the Car interface (Settings > Waze interface > Car), a Waze update no longer goes back to
