@@ -1568,6 +1568,8 @@
 #page-settings .list-detail {
   font-size: 14px;
   color: var(--ink-3);
+  /* a long unbroken word (a Grok request's tool call) wraps instead of widening the pane */
+  overflow-wrap: anywhere;
 }
 
 /* a saved backup Wi-Fi network: Connect and Remove, and how the last Connect went */

@@ -2,16 +2,13 @@
 // device supports it (Settings > Waze interface > Speedometer; tools/apps/waze-speedometer.py: the
 // verified Waze versions, and others with the same code), the app's own speedometer is off and its readings arrive on
 // /sockets/carapp as {"type":"speedometer","speed":S,"units":U,"speedLimit":L,"speedKph":K,
-// "miles":B} (docs/UPSTREAM-NOTES.md, "Car app templates"). Drawn here as the app drew it: the
-// current speed in a round bubble, the road's speed limit in a sign beside it (the round, red-ringed
-// sign; the US rectangle where the app uses that style), at the bottom right of the map area the
-// panels leave free, the speed turning red above the limit by the app's own rule.
+// "miles":B} (docs/UPSTREAM-NOTES.md, "Car app templates"). The current speed turns red above
+// the limit by the app's own rule. Graphite puts it beside the directions on the open map.
 (function (global) {
   "use strict";
 
   const MODES = ["both", "limit", "off"];
-  // where it stands: "bottomRight" (where the app drew its own, the default) or "topLeft" (under
-  // the directions: below the turn card, else at the top left of the free map area)
+  // The controller supplies the preference or the default position for this look.
   const POSITIONS = ["bottomRight", "topLeft"];
 
   /**
@@ -70,10 +67,22 @@
       const showLimit = mode !== "off" && limit > 0;
       const visible = !!reading && !!area && (showSpeed || showLimit);
       this.el.classList.toggle("hidden", !visible);
-      if (!visible) return;
       const top = opts.position === "topLeft";
+      // On Graphite's open map the number and sign share the left edge with the turn panel.
+      // Lists and search keep the readout in the free map area as usual.
+      const graphite = this.surface.classList.contains("carapp-graphite");
+      const corner = graphite && visible && top && opts.templates &&
+        !opts.templates.querySelector(".carapp-card.content, .carapp-pill");
+      if (opts.templates) {
+        opts.templates.classList.toggle("speed-corner", !!corner);
+        opts.templates.classList.toggle("speed-bottom", graphite && visible && !top);
+      }
+      this.el.classList.toggle("corner", !!corner);
+      if (!visible) return;
       this.el.classList.toggle("top-left", top);
-      if (top) {
+      if (corner) {
+        this.el.style.left = this.el.style.top = this.el.style.right = this.el.style.bottom = "";
+      } else if (top) {
         const at = opts.under || { left: area.left, top: area.top };
         this.el.style.left = Math.max(0, at.left) + "px";
         this.el.style.top = Math.max(0, at.top) + "px";

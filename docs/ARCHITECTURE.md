@@ -176,7 +176,7 @@ ATL (GTK 4, GSK GL on V3D) -> wl_surface.commit
   37 frames/s Waze drew; now every frame it commits is shown. Details and numbers in
   `services/display/README.md` ("CMA output buffers").
 * What the car receives is then Waze's frame rate: on a Pi 4 at stock clocks ~29 frames/s at
-  832x608 with Waze's own 30 cap, ~49 with Settings > Waze interface > Map frame rate "Full"
+  832x608 with Waze's own 30 cap, ~49 with Settings > Display > Map frame rate "Full"
   (where the pacing tool finds Waze's frame limiter), and ~26 at 1184x928, where V3D is the limit
   (`services/display/README.md`, "Waze's frame on the GPU").
 * Frames without damage are not encoded; newest-frame-wins when the encoder is busy.
@@ -215,14 +215,14 @@ is the null sink `android` ("Car", `device.form-factor = car`). `services/audio`
 `movflags empty_moov+separate_moof+default_base_moof+frag_discont`, ~40 ms fragments, init segment
 re-sent on connect) to `/sockets/audio` on :8080, running ffmpeg only while someone listens.
 
-The app's sound can also play on a speaker connected to the Pi (Settings > Audio: Car, Pi speaker,
+The app's sound can also play on a speaker connected to the Pi (Settings > Sound: Car, Device speaker,
 Both; `/api/audioOutput`, settings in `/var/lib/teslalinux/state/audio.json`). WirePlumber's ALSA
 monitor sees the Pi's own outputs at a lower priority than `android` (the HDMI cards are disabled;
 `dtparam=audio=on` gives the 3.5 mm jack, which costs nothing measurable at boot), and `audio.py`
 runs a `pw-loopback` from `android`'s monitor into the preferred one: the newest USB sound card,
 else the jack. It follows `pw-dump --monitor`, so plugging a USB card in or out moves the sound
 within a second. Both ends of the loopback are passive: the card is opened only while the app
-plays. In "Pi speaker" the car's stream carries nothing. See `services/audio/README.md`.
+plays. In "Device speaker" the car's stream carries nothing. See `services/audio/README.md`.
 
 ATL's `AudioManager` reports these devices as Android does (`android.media.HostAudioDevices`, from
 the sound server's sinks and sources through libpulse): `android` as `TYPE_BUS` (the car), a USB card
@@ -263,7 +263,7 @@ The setting (`host/teslalinux-set-app-interface`, `TESLALINUX_APP_INTERFACE` in
   (the sun at the car's position), and ATL's car service (`android.car`) turns the GPS speed into
   driving state and UX restrictions.
 
-In the car interface, `TESLALINUX_MAP_PACING` (Settings > Waze interface > Map frame rate,
+In the car interface, `TESLALINUX_MAP_PACING` (Settings > Display > Map frame rate,
 `teslalinux-set-app-interface pacing auto|app|full`) chooses the car map's frame rate. Waze holds it
 at 30 frames/s in its map loop and its renderer's frame limiter (a phone battery's choice, lifted only
 for 5 s after a touch on the map or a pan or zoom from the car host, never while the car drives).

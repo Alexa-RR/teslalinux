@@ -19,6 +19,8 @@
     "waze.mapcolours", "waze.mapsize", "waze.sharpness", "waze.typing", "waze.appsettings",
     "sound.voicebutton", "sound.voicelang", "sound.mictest", "dev.emulate", "net.phone",
   ]);
+  // the sections, in the rail's order (In-car puts its Controls first and leaves Overview to the bell)
+  const SECTION_ORDER = ["controls", "overview", "waze", "appearance", "sound", "tesla", "gates", "connections", "display", "grok", "updates", "device"];
   // a setting the car's page reads when it opens (the position it sends, its browser's sound), changed on a phone
   const CAR_PAGE_FOLLOWS = "The car's screen follows the next time its page opens";
 
@@ -65,7 +67,7 @@
             return n ? n + (n === 1 ? " thing to check" : " things to check") : "All good";
           },
         },
-        // teslalinux: the app's interface, keyboard, language, position, and the car interface's look and map
+        // teslalinux: the app's interface, keyboard, language and time zone, typing while driving, Waze's own settings
         {
           id: "waze",
           title: "Waze",
@@ -76,7 +78,19 @@
             return this._ifaceNow() === "car" ? "Car interface" : "Phone interface";
           },
         },
-        // the picture sent to the car (POST /api/displayState) and the Pi's graphics speed
+        // this page's layout and the car interface's panels, speedometer and map colours
+        {
+          id: "appearance",
+          title: "Appearance",
+          icon: "palette",
+          render: this._appearanceSection,
+          railValue() {
+            const car = global.TLCarApp;
+            if (this._ifaceNow() === "car" && car && car.getLook) return car.getLook().style === "graphite" ? "Graphite" : "Rounded";
+            return this.appearance && this.appearance.inCar ? "In-car layout" : "Standard layout";
+          },
+        },
+        // the picture sent to the car (POST /api/displayState), how smooth it and the map are, the Pi's graphics speed
         {
           id: "display",
           title: "Display",
@@ -96,7 +110,7 @@
           render: this._soundSection,
           railValue() {
             const a = this.cache.audio;
-            return a ? { car: "Plays in the car", pi: "Plays on the Pi", both: "Car and Pi" }[a.output] || "" : "";
+            return a ? { car: "Plays in the car", pi: "Device speaker", both: "Car and speaker" }[a.output] || "" : "";
           },
         },
         // teslalinux: the internet now, the hotspot, the LTE modem and the backup Wi-Fi (GET /api/status,
@@ -161,16 +175,16 @@
         ["waze.keyboard", "waze", "Keyboard for typing", "keyboard type osk on-screen car keyboard", phone],
         ["waze.locale", "waze", "Language and region", "language units km miles region format locale"],
         ["waze.timezone", "waze", "Time zone", "time zone clock arrival eta"],
-        ["waze.gps", "waze", "Car's position", "gps location position where am i"],
-        ["waze.style", "waze", "Panel style", "look theme rounded graphite style", car],
-        ["waze.daynight", "waze", "Day and night", "dark light night day mode theme", car],
-        ["waze.panelsize", "waze", "Panel size", "panel buttons size bigger smaller cards", car],
-        ["waze.speedometer", "waze", "Speedometer", "speedometer speed limit sign km/h mph", car],
-        ["waze.speedometerpos", "waze", "Speedometer position", "speedometer position place corner top left bottom right directions", car],
-        ["waze.mapcolours", "waze", "Map colours", "map colours colors graphite muted palette", car],
-        ["waze.mapsize", "waze", "Map text size", "map size street names zoom labels symbols", car],
-        ["waze.pacing", "waze", "Map frame rate", "map frame rate fps smooth 60 30", car],
-        ["waze.sharpness", "waze", "Map sharpness", "map sharpness render scale blurry", car],
+        ["waze.gps", "tesla", "Position from the car's browser", "gps location position where am i browser"],
+        ["waze.style", "appearance", "Panel style", "look theme rounded graphite style", car],
+        ["waze.daynight", "appearance", "Day and night", "dark light night day mode theme", car],
+        ["waze.panelsize", "appearance", "Panel size", "panel buttons size bigger smaller cards", car],
+        ["waze.speedometer", "appearance", "Speedometer", "speedometer speed limit sign km/h mph", car],
+        ["waze.speedometerpos", "appearance", "Speedometer position", "speedometer position place corner top left bottom right directions", car],
+        ["waze.mapcolours", "appearance", "Map colours", "map colours colors graphite muted palette", car],
+        ["waze.mapsize", "appearance", "Map text size", "map size street names zoom labels symbols", car],
+        ["waze.pacing", "display", "Map frame rate", "map frame rate fps smooth 60 30", car],
+        ["waze.sharpness", "display", "Map sharpness", "map sharpness render scale blurry", car],
         ["waze.typing", "waze", "Typing while driving", "typing keyboard driving moving passenger restriction search locked type", car],
         ["waze.appsettings", "waze", "Waze's settings", "waze own settings voice alerts reports units navigation avoid tolls sound", car],
         ["display.renderer", "display", "Picture format", "renderer h264 mjpeg webcodecs codec stream"],
@@ -216,10 +230,9 @@
         ["dev.emulate", "device", "Emulate the Model 3 screen", "debug test emulate model 3 tesla car screen resolution scaling pixel ratio dpr computer"],
         ["dev.about", "device", "About Teslalinux", "about credits version licence license gpl source code github tesla android"],
         ["sound.output", "sound", "Where Waze's sound plays", "audio output speaker pi car both sound"],
-        ["sound.pivolume", "sound", "Pi speaker volume", "volume loud quiet pi speaker usb jack", () => this.cache.audio && this.cache.audio.output !== "car"],
+        ["sound.pivolume", "sound", "Device speaker volume", "volume loud quiet pi device speaker usb jack", () => this.cache.audio && this.cache.audio.output !== "car"],
         ["sound.test", "sound", "Test sound", "test sound chime play hear speaker audio volume"],
-        ["sound.browser", "sound", "Sound in the car's browser", "browser audio bluetooth sound"],
-        ["sound.browservolume", "sound", "Browser volume", "volume loud quiet"],
+        ["sound.carvolume", "sound", "Car volume", "volume loud quiet car browser sound mute", () => !this.cache.audio || this.cache.audio.output !== "pi"],
         ["sound.voicebutton", "sound", "Voice search button", "voice microphone mic search speech dictation"],
         ["sound.voicelang", "sound", "Voice search language", "voice speech hebrew english microphone language", () => this._voiceOn()],
         ["sound.mictest", "sound", "Test the microphone", "microphone mic test voice", () => this._voiceOn()],
@@ -231,6 +244,8 @@
       if (TAHtml.SettingsTesla) TAHtml.SettingsTesla.install(this);
       // teslalinux: Grok remote control (js/settings/settings-grok.js, docs/GROK.md)
       if (TAHtml.SettingsGrok) TAHtml.SettingsGrok.install(this);
+      // one order for both layouts: what the driver changes most first, the device's own last
+      this.sections.sort((a, b) => SECTION_ORDER.indexOf(a.id) - SECTION_ORDER.indexOf(b.id));
       // on a phone: no rows of what the car's page keeps or reaches through its own channels
       if (this.phone) this.index = this.index.filter((e) => !PHONE_ABSENT.has(e[0]));
 
@@ -244,6 +259,7 @@
     async initialize() {
       UI.mount(this.page);
       this._bindHeader();
+      if (TAHtml.SettingsAppearance) this.appearance = new TAHtml.SettingsAppearance(this);
       this._applyTheme();
       global.addEventListener("teslalinux-carapp-look", () => this._applyTheme());
       this._renderSidebar();
@@ -554,13 +570,17 @@
       if (car && car.mode === "car" && typeof car.isNight === "function") {
         this.page.dataset.theme = car.isNight() ? "night" : "day";
       } else {
-        delete this.page.dataset.theme;
+        const mode = this.appearance?.settingsTheme;
+        if (mode) this.page.dataset.theme = mode;
+        else delete this.page.dataset.theme;
       }
     }
 
     _renderSidebar() {
+      this.appearance?.updateHeader();
+      const sections = this.appearance ? this.appearance.navigation() : this.sections;
       this.sidebar.replaceChildren(
-        ...this.sections.map((section) =>
+        ...sections.map((section) =>
           h(
             "button",
             {
@@ -571,7 +591,7 @@
             },
             icon(section.icon),
             h("span", { class: "rail-label" }, section.title),
-            h("span", { class: "rail-value" }, this._railValue(section.id)),
+            this.appearance?.inCar ? null : h("span", { class: "rail-value" }, this._railValue(section.id)),
             this._railDot(section.id) ? h("span", { class: "rail-dot", "aria-label": "Needs attention" }) : null,
           ),
         ),
@@ -694,9 +714,9 @@
 
       const gpsOn = !c.config || utils.toInt(c.config["persist.tesla-android.gps.is_active"], 1) === 1;
       let posCell;
-      if (fix) posCell = cell("ok", "my_location", "Position live", "From the car" + (typeof fix.ageSeconds === "number" ? ", " + fix.ageSeconds + " s ago" : ""), "waze", "waze.gps");
-      else if (!gpsOn) posCell = cell("off", "location_disabled", "No position", "Turn on Car's position", "waze", "waze.gps");
-      else posCell = cell("off", "location_searching", "No position", gps.service === false ? "The position service is not running" : "Waiting for the car's browser", "waze", "waze.gps");
+      if (fix) posCell = cell("ok", "my_location", "Position live", "From the car" + (typeof fix.ageSeconds === "number" ? ", " + fix.ageSeconds + " s ago" : ""), "tesla", "waze.gps");
+      else if (!gpsOn) posCell = cell("off", "location_disabled", "No position", "Turn on the car's position", "tesla", "waze.gps");
+      else posCell = cell("off", "location_searching", "No position", gps.service === false ? "The position service is not running" : "Waiting for the car's browser", "tesla", "waze.gps");
 
       const appOk = state === "active";
       const iface = this._ifaceNow() === "car" ? "Car interface" : "Phone interface";
@@ -739,7 +759,7 @@
         UI.setControl(
           out,
           UI.segmented(this._soundOptions(), c.audio.output, (v) =>
-            UI.save(out, () => this.apiClient.setAudioOutput({ output: v })).then((ok) => {
+            UI.save(out, () => this._setSoundOutput(v)).then((ok) => {
               if (ok) {
                 c.audio.output = v;
                 this._renderSidebar();
@@ -802,7 +822,13 @@
      */
     async _displaySection(token) {
       const api = this.apiClient;
-      const [raw, gpu] = await Promise.all([api.fetchDisplayState(), api.fetchGpuSpeed().catch(() => null)]);
+      const [raw, gpu, iface] = await Promise.all([
+        api.fetchDisplayState().catch(() => null),
+        api.fetchGpuSpeed().catch(() => null),
+        api.fetchAppInterface().catch(() => null),
+      ]);
+      if (iface) this.cache.iface = iface;
+      if (!raw) return [UI.warnbox("The device did not return the picture settings.")];
       const ds = this._normalizeDisplayState(raw);
       this.cache.display = ds;
       if (gpu) this.cache.gpu = gpu;
@@ -903,6 +929,12 @@
         ),
       });
       const smooth = [fr];
+      // the car interface's map: how often Waze draws it (the device's) and at what scale (this browser's)
+      if (iface && this._ifaceNow() === "car") {
+        smooth.push(this._mapPacingRow(iface));
+        const car = global.TLCarApp;
+        if (!this.phone && car && car.getLook) smooth.push(this._mapSharpnessRow(car));
+      }
       if (gpu) {
         const now = (g) =>
           "Now " + (g.gpuMHz ? g.gpuMHz + " MHz" : "not measured") + (g.temperatureC ? " at " + Math.round(g.temperatureC) + " °C" : "") +
@@ -2160,8 +2192,9 @@
         });
         adv.push(disp);
       }
-      const [advBtn, advBody] = UI.disclosure("Advanced", h("div", { class: "group-body" }, adv), playUsable);
-      return [UI.group("Waze", rows), h("section", { class: "group" }, advBtn, advBody)];
+      // in the Waze group, folded away: it is one more source for the same updates
+      rows.push(h("div", null, UI.disclosure("Google Play (advanced)", h("div", null, adv), playUsable)));
+      return [UI.group("Waze", rows)];
     }
 
     _systemUpdateGroup(token, su) {
@@ -2490,11 +2523,10 @@
      */
     async _wazeSection(token) {
       const api = this.apiClient;
-      const [iface, kb, loc, conf] = await Promise.all([
+      const [iface, kb, loc] = await Promise.all([
         api.fetchAppInterface(),
         api.fetchKeyboard().catch(() => null),
         api.fetchLocale().catch(() => null),
-        this._fetchSystemConfigurationSafe(),
       ]);
       this.cache.iface = iface;
       if (kb) this.cache.keyboard = kb;
@@ -2556,7 +2588,7 @@
       }
       out.push(UI.group("Interface", interfaceRows));
 
-      // --- language, time zone (they go to the device together) and the car's position
+      // --- language and time zone (they go to the device together)
       const langRows = [];
       if (loc) {
         const curLocale = this._staged("locale", loc.locale);
@@ -2606,191 +2638,10 @@
         this._markStaged(tr, "timezone");
         langRows.push(lr, tr);
       }
-      if (conf) {
-        const gpsOn = utils.toInt(conf["persist.tesla-android.gps.is_active"], 1) === 1;
-        const gr = UI.row({
-          id: "waze.gps",
-          title: "Car's position",
-          detail: this.phone ? CAR_PAGE_FOLLOWS : null,
-          more: [
-            "The car's browser sends its position to this device, which stands in for a GPS receiver for Waze. It never leaves the car.",
-            "On Tesla software 2024.14 and newer, sharing the browser's position has crashed the car's browser for some drivers. If that happens, turn this off.",
-          ],
-          control: UI.toggle(
-            gpsOn,
-            (on) =>
-              UI.save(gr, async () => {
-                await api.setGpsState(on ? 1 : 0);
-                await this._handleSystemConfigurationChanged();
-                if (this.gpsController) this.gpsController.setEnabled(on);
-              }, on ? "On: Waze gets the car's position" : "Off: Waze has no position"),
-            "Car's position",
-          ),
-        });
-        langRows.push(gr);
-      }
-      if (langRows.length) out.push(UI.group("Language and position", langRows));
+      if (langRows.length) out.push(UI.group("Language and time", langRows));
 
-      // --- the car interface's look and map (only while it is the interface picked)
-      if (isCar && car && car.getLook) {
-        const look = car.getLook();
-        const sr = UI.row({
-          id: "waze.style",
-          title: "Panel style",
-          stack: true,
-          chips: [UI.CHIP.plain("Graphite is new")],
-          control: UI.tiles(
-            [
-              { value: "rounded", label: "Rounded", caption: "Dark panels (default)", svg: UI.SVG.rounded() },
-              { value: "graphite", label: "Graphite", caption: "Light by day, dark by night", svg: UI.SVG.graphite() },
-            ],
-            look.style,
-            (v) => UI.save(sr, () => car.setLook({ style: v }), "Applied"),
-          ),
-        });
-        const dr = UI.row({
-          id: "waze.daynight",
-          title: "Day and night",
-          stack: true,
-          more: "Automatic follows the sun at the car's position. Waze's map, the Graphite panels and this page switch with it.",
-          control: UI.segmented(this._dayNightOptions(), look.dayNight, (v) => UI.save(dr, () => car.setLook({ dayNight: v }), "Applied")),
-        });
-        const A = UI.A;
-        const pr = UI.row({
-          id: "waze.panelsize",
-          title: "Panel size",
-          stack: true,
-          control: UI.segmented(
-            [
-              { value: "smallest", glyph: A(13), caption: "Smallest" },
-              { value: "smaller", glyph: A(16), caption: "Smaller" },
-              { value: "default", glyph: A(19), caption: "Default" },
-              { value: "larger", glyph: A(23), caption: "Larger" },
-            ],
-            look.panelSize || "default",
-            (v) => UI.save(pr, () => car.setLook({ panelSize: v }), "Applied"),
-            { label: "Panel size" },
-          ),
-        });
-        // the speedometer this page draws over the map (carapp-speedometer.js; the device sends the
-        // app's readings when it finds them in the installed Waze, and Waze's own stays off in all three)
-        const speedSupport = (iface && iface.speedometerSupport) || look.speedometerSupport;
-        const spd = UI.row({
-          id: "waze.speedometer",
-          title: "Speedometer",
-          stack: true,
-          after: this._versionNote(speedSupport, "Waze draws its own."),
-          control: UI.segmented(
-            [
-              { value: "both", label: "Speed and limit", caption: "default" },
-              { value: "limit", label: "Limit only" },
-              { value: "off", label: "Off" },
-            ],
-            look.speedometer || "both",
-            (v) => UI.save(spd, () => car.setLook({ speedometer: v }), "Applied"),
-            { label: "Speedometer" },
-          ),
-        });
-        const spp = UI.row({
-          id: "waze.speedometerpos",
-          title: "Speedometer position",
-          stack: true,
-          control: UI.segmented(
-            [
-              { value: "bottomRight", label: "Bottom right", caption: "beside the map buttons, default" },
-              { value: "topLeft", label: "Under the directions", caption: "top left" },
-            ],
-            look.speedometerPosition || "bottomRight",
-            (v) => UI.save(spp, () => car.setLook({ speedometerPosition: v }), "Applied"),
-            { label: "Speedometer position" },
-          ),
-        });
-        out.push(UI.group("Car interface look", [sr, dr, pr, spd, spp]));
-
-        const skin = look.mapSkin;
-        const unverified = Boolean(skin && !skin.supported);
-        const mayNotWork = Boolean(skin && skin.state === "unverified");
-        const savedColours = look.mapColours;
-        const mr = UI.row({
-          id: "waze.mapcolours",
-          title: "Map colours",
-          stack: true,
-          chips: [UI.CHIP.custom("chip--restart", "restart_alt", "Graphite restarts Waze")],
-          more: [
-            "Graphite: Waze's own map recoloured when it starts, grey land, white roads by day and dark roads by night, a blue route. Muted: this screen tones Waze's map down (with the Graphite panels). Waze's own: as Waze draws it.",
-          ],
-          control: UI.tiles(
-            [
-              {
-                value: "graphite",
-                label: "Graphite",
-                svg: UI.SVG.colours("graphite"),
-                caption: unverified ? "Not for this Waze" : mayNotWork ? "May not work with this Waze" : "Recoloured by the device",
-              },
-              { value: "muted", label: "Muted", svg: UI.SVG.colours("muted"), caption: "Toned down here, default" },
-              { value: "app", label: "Waze's own", svg: UI.SVG.colours("app"), caption: "As Waze draws it" },
-            ],
-            this._staged("mapcolours", savedColours),
-            (v) => {
-              // only a change to or from Graphite restarts Waze; Muted and Waze's own apply at once
-              if ((v === "graphite") !== (savedColours === "graphite")) {
-                return this._stage(mr, "mapcolours", "Map colours", savedColours, v, () => car.setLook({ mapColours: v }));
-              }
-              this.restart.delete("mapcolours");
-              this._markStaged(mr, "mapcolours");
-              this._renderRestartBar();
-              if (v === car.getLook().mapColours) return true;
-              return UI.save(mr, () => car.setLook({ mapColours: v }), "Applied");
-            },
-          ),
-        });
-        this._markStaged(mr, "mapcolours");
-        const zr = UI.row({
-          id: "waze.mapsize",
-          title: "Map text size",
-          stack: true,
-          detail: "Street names and symbols on the map",
-          control: UI.segmented(
-            [
-              { value: "smaller", glyph: A(14), caption: "Smaller" },
-              { value: "default", glyph: A(17), caption: "Default" },
-              { value: "larger", glyph: A(21), caption: "Larger" },
-              { value: "largest", glyph: A(25), caption: "Largest" },
-            ],
-            look.mapSize || "default",
-            (v) => UI.save(zr, () => car.setLook({ mapSize: v }), "Applied"),
-            { label: "Map text size" },
-          ),
-        });
-        const pc = this._mapPacingRow(iface);
-        const sh = UI.row({
-          id: "waze.sharpness",
-          title: "Map sharpness",
-          stack: true,
-          detail: "Lower is a little softer and smoother on the move",
-          control: UI.segmented(
-            [
-              { value: "full", label: "Full", caption: "default" },
-              { value: "high", label: "90%" },
-              { value: "medium", label: "80%" },
-              { value: "low", label: "70%" },
-            ],
-            look.mapSharpness || "full",
-            (v) => UI.save(sh, () => car.setLook({ mapSharpness: v }), "Applied"),
-            { label: "Map sharpness" },
-          ),
-        });
-        const graphite = this._staged("mapcolours", savedColours) === "graphite";
-        const skinNote = graphite ? this._versionNote(skin, look.style === "graphite" ? "Waze's own colours, toned down here." : "Waze's own colours.") : null;
-        out.push(UI.group("Map", [skinNote, mr, zr, pc, sh].filter(Boolean)));
-        out.push(UI.group("While driving", [this._typingWhileDrivingRow(car)]));
-      }
-      // on a phone: the device's own map setting; the look, the map colours and Waze's own settings are
-      // the car page's (its browser keeps them, or it reaches them through the car-app channel)
-      if (isCar && this.phone) {
-        out.push(UI.group("Map", [this._mapPacingRow(iface)],
-          "The car interface's look, its map colours and Waze's own settings are changed on the car's screen."));
-      }
+      if (isCar && car && car.getLook) out.push(UI.group("While driving", [this._typingWhileDrivingRow(car)]));
+      if (isCar && this.phone) out.push(UI.warnbox("Typing while driving and Waze's own settings are changed on the car's screen.", "info_outline"));
       // Waze's own car settings, drawn from its settings screens (js/carapp/carapp-settings-view.js):
       // only while the car interface runs (its channel is there), not while Car is only staged
       if (isCar && car && car.mode === "car" && car.openAppSettings && global.TLCarAppSettingsView) {
@@ -2798,6 +2649,228 @@
         out.push(view.element());
       }
       return out;
+    }
+
+    // ------------------------------------------------------------------ Appearance
+
+    /**
+     * How things look: this page's layout (js/settings/settings-in-car.js) and the car interface's
+     * panels, speedometer and map (js/carapp, kept by this browser; Graphite map colours are the
+     * device's, POST /api/appInterface). The map's frame rate and sharpness are in Display, with the
+     * rest of what makes the picture smooth.
+     */
+    async _appearanceSection(token) {
+      const iface = await this.apiClient.fetchAppInterface().catch(() => null);
+      if (iface) this.cache.iface = iface;
+      const car = global.TLCarApp;
+      // the map colours are the device's: this answer is fresher than the one the car interface read at load
+      if (iface && car && car.setDeviceMapColours) car.setDeviceMapColours(iface);
+      const isCar = this._ifaceNow() === "car";
+      const carLook = Boolean(isCar && car && car.getLook);
+      const rerender = () => global.setTimeout(() => token === this._renderToken && this._rerender(), 140);
+      const out = [];
+      // this page's layout; its own day and night only where the car interface's does not set it
+      if (this.appearance) out.push(this.appearance.displayGroup(!carLook));
+      if (!carLook) {
+        out.push(UI.warnbox(
+          this.phone && isCar
+            ? "The car interface's panels, speedometer and map colours are changed on the car's screen."
+            : "Panels, the speedometer and map colours belong to the car interface: pick Car in Settings > Waze.",
+          "info_outline"));
+        return out;
+      }
+      const look = car.getLook();
+      const sr = UI.row({
+        id: "waze.style",
+        title: "Panel style",
+        stack: true,
+        chips: [UI.CHIP.plain("Graphite is new")],
+        control: UI.tiles(
+          [
+            { value: "rounded", label: "Rounded", caption: "Dark panels (default)", svg: UI.SVG.rounded() },
+            { value: "graphite", label: "Graphite", caption: "Light by day, dark by night", svg: UI.SVG.graphite() },
+          ],
+          look.style,
+          async (v) => {
+            const ok = await UI.save(sr, () => car.setLook({ style: v }), "Applied");
+            if (ok) rerender(); // the speedometer's default corner follows the panel style
+            return ok;
+          },
+        ),
+      });
+      const dr = UI.row({
+        id: "waze.daynight",
+        title: "Day and night",
+        stack: true,
+        more: "Automatic follows the sun at the car's position. Waze's map, the Graphite panels and this page switch with it.",
+        control: UI.segmented(this._dayNightOptions(), look.dayNight, (v) => UI.save(dr, () => car.setLook({ dayNight: v }), "Applied")),
+      });
+      const A = UI.A;
+      const pr = UI.row({
+        id: "waze.panelsize",
+        title: "Panel size",
+        stack: true,
+        control: UI.segmented(
+          [
+            { value: "smallest", glyph: A(13), caption: "Smallest" },
+            { value: "smaller", glyph: A(16), caption: "Smaller" },
+            { value: "default", glyph: A(19), caption: "Default" },
+            { value: "larger", glyph: A(23), caption: "Larger" },
+          ],
+          look.panelSize || "default",
+          (v) => UI.save(pr, () => car.setLook({ panelSize: v }), "Applied"),
+          { label: "Panel size" },
+        ),
+      });
+      // the speedometer this page draws over the map (carapp-speedometer.js; the device sends the
+      // app's readings when it finds them in the installed Waze, and Waze's own stays off in all three)
+      const speedSupport = (iface && iface.speedometerSupport) || look.speedometerSupport;
+      const spd = UI.row({
+        id: "waze.speedometer",
+        title: "Speedometer",
+        stack: true,
+        after: this._versionNote(speedSupport, "Waze draws its own."),
+        control: UI.segmented(
+          [
+            { value: "both", label: "Speed and limit", caption: "default" },
+            { value: "limit", label: "Limit only" },
+            { value: "off", label: "Off" },
+          ],
+          look.speedometer || "both",
+          (v) => UI.save(spd, () => car.setLook({ speedometer: v }), "Applied"),
+          { label: "Speedometer" },
+        ),
+      });
+      const spp = UI.row({
+        id: "waze.speedometerpos",
+        title: "Speedometer position",
+        stack: true,
+        control: UI.segmented(
+          [
+            { value: "bottomRight", label: "Bottom right", caption: "Beside the map buttons" },
+            { value: "topLeft", label: "Top left", caption: look.style === "graphite" ? "Beside the directions" : "Under the directions" },
+          ],
+          look.speedometerPosition || "bottomRight",
+          (v) => UI.save(spp, () => car.setLook({ speedometerPosition: v }), "Applied"),
+          { label: "Speedometer position" },
+        ),
+      });
+      out.push(UI.group("Panels", [sr, dr, pr]), UI.group("Speedometer", [spd, spp]));
+
+      const skin = look.mapSkin;
+      const unverified = Boolean(skin && !skin.supported);
+      const mayNotWork = Boolean(skin && skin.state === "unverified");
+      const savedColours = look.mapColours;
+      const mr = UI.row({
+        id: "waze.mapcolours",
+        title: "Map colours",
+        stack: true,
+        chips: [UI.CHIP.custom("chip--restart", "restart_alt", "Graphite restarts Waze")],
+        more: [
+          "Graphite recolours Waze’s map when it starts. Streets stand out against pale grey by day and charcoal at night. The route is blue. Muted tones down the map on this screen with the Graphite panels. Waze’s own keeps the original colours.",
+        ],
+        control: UI.tiles(
+          [
+            {
+              value: "graphite",
+              label: "Graphite",
+              svg: UI.SVG.colours("graphite"),
+              caption: unverified ? "Not for this Waze" : mayNotWork ? "May not work with this Waze" : "Recoloured by the device",
+            },
+            { value: "muted", label: "Muted", svg: UI.SVG.colours("muted"), caption: "Toned down here, default" },
+            { value: "app", label: "Waze's own", svg: UI.SVG.colours("app"), caption: "As Waze draws it" },
+          ],
+          this._staged("mapcolours", savedColours),
+          (v) => {
+            // only a change to or from Graphite restarts Waze; Muted and Waze's own apply at once
+            if ((v === "graphite") !== (savedColours === "graphite")) {
+              return this._stage(mr, "mapcolours", "Map colours", savedColours, v, () => car.setLook({ mapColours: v }));
+            }
+            this.restart.delete("mapcolours");
+            this._markStaged(mr, "mapcolours");
+            this._renderRestartBar();
+            if (v === car.getLook().mapColours) return true;
+            return UI.save(mr, () => car.setLook({ mapColours: v }), "Applied");
+          },
+        ),
+      });
+      this._markStaged(mr, "mapcolours");
+      const zr = UI.row({
+        id: "waze.mapsize",
+        title: "Map text size",
+        stack: true,
+        detail: "Street names and symbols on the map",
+        control: UI.segmented(
+          [
+            { value: "smaller", glyph: A(14), caption: "Smaller" },
+            { value: "default", glyph: A(17), caption: "Default" },
+            { value: "larger", glyph: A(21), caption: "Larger" },
+            { value: "largest", glyph: A(25), caption: "Largest" },
+          ],
+          look.mapSize || "default",
+          (v) => UI.save(zr, () => car.setLook({ mapSize: v }), "Applied"),
+          { label: "Map text size" },
+        ),
+      });
+      const graphite = this._staged("mapcolours", savedColours) === "graphite";
+      const skinNote = graphite ? this._versionNote(skin, look.style === "graphite" ? "Waze's own colours, toned down here." : "Waze's own colours.") : null;
+      out.push(UI.group("Map", [skinNote, mr, zr].filter(Boolean)));
+      return out;
+    }
+
+    /** the car interface's map render scale (this browser's look, js/carapp): lower is softer and smoother */
+    _mapSharpnessRow(car) {
+      const look = car.getLook();
+      const sh = UI.row({
+        id: "waze.sharpness",
+        title: "Map sharpness",
+        stack: true,
+        detail: "Lower is a little softer and smoother on the move",
+        control: UI.segmented(
+          [
+            { value: "full", label: "Full", caption: "default" },
+            { value: "high", label: "90%" },
+            { value: "medium", label: "80%" },
+            { value: "low", label: "70%" },
+          ],
+          look.mapSharpness || "full",
+          (v) => UI.save(sh, () => car.setLook({ mapSharpness: v }), "Applied"),
+          { label: "Map sharpness" },
+        ),
+      });
+      return sh;
+    }
+
+    /**
+     * The car's position from its browser (persist.tesla-android.gps.is_active, services/gps): the page
+     * sends it and the device stands in for Waze's GPS receiver. In Settings > Tesla, beside the car's
+     * own GPS over Bluetooth.
+     */
+    async _carPositionRow() {
+      const conf = await this._fetchSystemConfigurationSafe();
+      if (!conf) return null;
+      const api = this.apiClient;
+      const gpsOn = utils.toInt(conf["persist.tesla-android.gps.is_active"], 1) === 1;
+      const gr = UI.row({
+        id: "waze.gps",
+        title: "Position from the car's browser",
+        detail: this.phone ? CAR_PAGE_FOLLOWS : null,
+        more: [
+          "The car's browser sends its position to this device, which stands in for a GPS receiver for Waze. It never leaves the car.",
+          "On Tesla software 2024.14 and newer, sharing the browser's position has crashed the car's browser for some drivers. If that happens, turn this off.",
+        ],
+        control: UI.toggle(
+          gpsOn,
+          (on) =>
+            UI.save(gr, async () => {
+              await api.setGpsState(on ? 1 : 0);
+              await this._handleSystemConfigurationChanged();
+              if (this.gpsController) this.gpsController.setEnabled(on);
+            }, on ? "On: Waze gets the car's position" : "Off: Waze has no position"),
+          "Position from the car's browser",
+        ),
+      });
+      return gr;
     }
 
     /** the car interface's map frame rate (POST /api/appInterface mapPacing, teslalinux-atl): it restarts Waze */
@@ -2921,8 +2994,8 @@
 
     /**
      * Where Waze's sound plays (GET/POST /api/audioOutput, services/audio/audio.py: this browser, a
-     * speaker connected to the Pi, or both; applied within half a second, no restart), the car's
-     * browser audio (upstream's browser_audio settings), and voice search (js/speech/speech.js,
+     * speaker connected to the Pi, or both; applied within half a second, no restart), a volume for
+     * each (the car's is upstream's browser_audio volume), and voice search (js/speech/speech.js,
      * this browser's, car interface only).
      */
     async _soundSection(token) {
@@ -2936,7 +3009,7 @@
         UI.setControl(
           or,
           UI.segmented(this._soundOptions(), out.output, (v) =>
-            UI.save(or, () => api.setAudioOutput({ output: v }), "Saved. It switches within a second").then((ok) => {
+            UI.save(or, () => this._setSoundOutput(v), "Saved. It switches within a second").then((ok) => {
               if (ok) {
                 this.cache.audio = Object.assign({}, out, { output: v });
                 this._renderSidebar();
@@ -2948,16 +3021,18 @@
           ),
         );
         const waze = [or];
+        // a volume for every place the sound plays
+        if (out.output !== "pi" && conf) waze.push(this._carVolumeRow(conf));
         if (out.output !== "car") {
           const sp = UI.row({
             id: "sound.pispeaker",
-            title: "Pi speaker",
+            title: "Device speaker",
             more: "A USB speaker or sound card when one is plugged in, otherwise the 3.5 mm jack. Plugging one in or out moves the sound within a second.",
             control: UI.value(this._speakerText(out)),
           });
           const vr = UI.row({
             id: "sound.pivolume",
-            title: "Pi speaker volume",
+            title: "Device speaker volume",
             stack: true,
             control: UI.slider({
               min: 0,
@@ -2966,13 +3041,13 @@
               value: out.volume,
               unit: " %",
               iconLow: "volume_down",
-              label: "Pi speaker volume",
+              label: "Device speaker volume",
               onChange: (v) => UI.save(vr, () => api.setAudioOutput({ volume: v })),
             }),
           });
           waze.push(sp, vr);
           this._speakerPlaying(sp, out);
-          // the Pi output follows plugging in and out: its line is read again every 3 s
+          // the device speaker follows plugging in and out: its line is read again every 3 s
           const poll = async () => {
             if (token !== this._renderToken) return;
             if (this._visible()) {
@@ -2992,56 +3067,6 @@
         }
         waze.push(this._soundTestRow(out, conf));
         groups.push(UI.group("Waze's sound", waze));
-      }
-
-      if (conf) {
-        const onPiOnly = out && out.output === "pi";
-        const enabled = utils.toInt(conf["persist.tesla-android.browser_audio.is_enabled"], 1) === 1;
-        const volume = utils.toInt(conf["persist.tesla-android.browser_audio.volume"], 100);
-        const br = UI.row({
-          id: "sound.browser",
-          title: "Sound in the car's browser",
-          dim: onPiOnly,
-          detail: onPiOnly ? "Off while Waze's sound plays only on the Pi" : this.phone ? CAR_PAGE_FOLLOWS : null,
-          more: [
-            "Turn it off to use Bluetooth audio from the device instead. Browser audio with the picture needs a lot of Wi-Fi bandwidth.",
-            "No sound in the car? The car's browser sometimes loses its audio; restarting the car's touchscreen brings it back. That is a browser problem, not this device.",
-          ],
-          control: UI.toggle(enabled && !onPiOnly, (on) =>
-            UI.save(br, async () => {
-              await api.setBrowserAudioState(on ? 1 : 0);
-              await api.setBrowserAudioVolume(100);
-              await this._handleSystemConfigurationChanged();
-            }, on ? "On" : "Off").then((ok) => {
-              if (ok) global.setTimeout(() => token === this._renderToken && this._rerender(), 500);
-              return ok;
-            }),
-          "Sound in the car's browser"),
-        });
-        const bv = UI.row({
-          id: "sound.browservolume",
-          title: "Browser volume",
-          stack: true,
-          dim: onPiOnly || !enabled,
-          detail: this.phone ? "Above 100 % boosts quiet prompts. " + CAR_PAGE_FOLLOWS : "Above 100 % boosts quiet prompts",
-          control: UI.slider({
-            min: 0,
-            max: 150,
-            step: 10,
-            value: volume,
-            unit: " %",
-            iconLow: "volume_down",
-            label: "Browser volume",
-            marks: [{ at: 100, label: "100" }],
-            onChange: (v) =>
-              UI.save(bv, async () => {
-                await api.setBrowserAudioState(1);
-                await api.setBrowserAudioVolume(v);
-                await this._handleSystemConfigurationChanged();
-              }),
-          }),
-        });
-        groups.push(UI.group("Car's browser", [br, bv]));
       }
 
       // both interfaces: the car interface's search button, and in the phone interface Waze's own
@@ -3162,24 +3187,29 @@
      * a moment to connect.
      */
     _soundTestRow(out, conf) {
-      const api = this.apiClient;
       const r = UI.row({
         id: "sound.test",
         title: "Test sound",
         more: "Plays a short chime from the Pi the way Waze's voice goes. Hear it but not Waze? Then the sound path works and Waze is not playing.",
       });
       const btn = UI.button("Play", null, null, "volume_up");
+      this._bindSoundTest(btn, UI.status(r), out, conf);
+      UI.setControl(r, btn);
+      return r;
+    }
+
+    _bindSoundTest(btn, st, out, conf) {
+      const api = this.apiClient;
       btn.addEventListener("click", async () => {
-        const st = UI.status(r);
         const o = this.cache.audio || out;
         const car = o.output !== "pi";
         const browserOn = !conf || utils.toInt(conf["persist.tesla-android.browser_audio.is_enabled"], 1) === 1;
         if (o.output === "car" && !browserOn) {
-          st.err("Sound in the car's browser is off: turn it on below.");
+          st.err("The car's sound is muted. Raise Car volume in Sound.");
           return;
         }
         if (o.output === "pi" && !o.speaker) {
-          st.err("Nothing is connected to the Pi to play it on.");
+          st.err("No speaker is connected to the device to play it on.");
           return;
         }
         btn.disabled = true;
@@ -3194,9 +3224,9 @@
           }
           const res = await api.playAudioTest();
           const a = res.audio || o;
-          const speaker = a.speaker ? a.speaker.description || a.speaker.name || "the Pi speaker" : null;
+          const speaker = a.speaker ? a.speaker.description || a.speaker.name || "the device speaker" : null;
           const where =
-            a.output === "pi" ? "on " + (speaker || "the Pi speaker")
+            a.output === "pi" ? "on " + (speaker || "the device speaker")
               : a.output === "both" && speaker ? "in the car and on " + speaker
                 : "in the car";
           st.info("Playing a chime " + where + "…");
@@ -3208,8 +3238,6 @@
           btn.disabled = false;
         }
       });
-      UI.setControl(r, btn);
-      return r;
     }
 
     _voiceOn() {
@@ -3307,10 +3335,67 @@
       return [vb, vl, mt];
     }
 
+    /** the car's browser sound is on (upstream's browser_audio.is_enabled; on unless switched off) */
+    _browserSoundOn(conf) {
+      return !conf || utils.toInt(conf["persist.tesla-android.browser_audio.is_enabled"], 1) === 1;
+    }
+
+    /**
+     * Where Waze's sound plays. The car hears it only through its browser, so Car and Both also turn
+     * the browser's sound on when it was off (upstream's separate switch: off, the car stayed silent).
+     */
+    async _setSoundOutput(v) {
+      await this.apiClient.setAudioOutput({ output: v });
+      if (v === "pi") return;
+      const conf = this.systemConfigCache || (await this._fetchSystemConfigurationSafe());
+      if (!this._browserSoundOn(conf)) {
+        await this.apiClient.setBrowserAudioState(1);
+        await this._handleSystemConfigurationChanged();
+      }
+    }
+
+    /**
+     * The car's volume: the browser's gain (0 to 150 %, above 100 boosts quiet prompts; upstream's
+     * browser_audio.volume). The browser's sound switched off shows as 0 (muted); raising it turns
+     * the sound on again.
+     */
+    _carVolumeRow(conf) {
+      const api = this.apiClient;
+      let on = this._browserSoundOn(conf);
+      const saved = utils.toInt(conf["persist.tesla-android.browser_audio.volume"], 100);
+      const row = UI.row({
+        id: "sound.carvolume",
+        title: "Car volume",
+        stack: true,
+        detail: this.phone ? "Above 100 % boosts quiet prompts. " + CAR_PAGE_FOLLOWS : "Above 100 % boosts quiet prompts",
+        more: "No sound in the car? The car's browser sometimes loses its audio; restarting the car's touchscreen brings it back. That is a browser problem, not this device.",
+        control: UI.slider({
+          min: 0,
+          max: 150,
+          step: 10,
+          value: on ? saved : 0,
+          unit: " %",
+          iconLow: "volume_down",
+          label: "Car volume",
+          marks: [{ at: 100, label: "100" }],
+          onChange: (v) =>
+            UI.save(row, async () => {
+              if (!on && v > 0) {
+                await api.setBrowserAudioState(1);
+                on = true;
+              }
+              await api.setBrowserAudioVolume(v);
+              await this._handleSystemConfigurationChanged();
+            }),
+        }),
+      });
+      return row;
+    }
+
     _soundOptions() {
       return [
         { value: "car", label: "Car", icon: "directions_car", caption: "default" },
-        { value: "pi", label: "Pi speaker", icon: "speaker" },
+        { value: "pi", label: "Device speaker", icon: "speaker" },
         { value: "both", label: "Both", icon: "speaker_group" },
       ];
     }
@@ -3355,6 +3440,8 @@
       keep("release", release);
       this._cacheAt = Date.now();
       this._renderSidebar();
+      // Controls must only offer writes against a fresh reading, not an older rail value.
+      return { audio, config };
     }
 
     _refreshCacheSoon() {

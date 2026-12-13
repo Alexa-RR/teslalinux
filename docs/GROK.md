@@ -66,7 +66,7 @@ Waze interface: Car. In Phone mode only `navigate_to` (Waze's deep link), `car_p
 | `current_speed` | Speed and the road's limit as Waze's speedometer shows them | the device reads Waze's speedometer only for the Waze versions it knows |
 | `waze_alerts` | Waze's alerts and messages of the last minutes (title, subtitle, buttons) | |
 | `current_screen` | What Waze's car screen shows: kind, titles, items, what it waits for, its controls, day or night, driving restrictions | |
-| `car_position` | The car's GPS fix: latitude, longitude, heading, speed, accuracy, age | no fix in the last 10 s (Settings > Waze > Car's position) |
+| `car_position` | The car's GPS fix: latitude, longitude, heading, speed, accuracy, age | no fix in the last 10 s (Settings > Tesla > Position) |
 | `device_status` | The connection: LTE / Wi-Fi / Ethernet, LTE operator and signal, Wi-Fi network and signal, internet and its latency, the car hotspot's clients, CPU temperature; battery: not applicable | the settings service does not answer |
 
 A tool that cannot do its job says why, in plain words, so Grok can tell you. Every request, reads

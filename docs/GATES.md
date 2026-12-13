@@ -27,7 +27,7 @@ browser geolocation, or the car's GPS over Bluetooth (carsync) while the page se
   gate has two (a pedestrian door, say), Open now. Gates that PalGate opens only over Bluetooth
   from the phone are listed but not shown on the map unless the driver shows them.
 * **Auto-open (off by default, per gate):** in a gate's options, *Gate's position* takes the car's
-  position now (stand at the gate; it needs Settings > Waze > Car's position on, and is refused
+  position now (stand at the gate; it needs Settings > Tesla > Position from the car's browser on, and is refused
   when the fix is worse than 50 m). Then *Open when I arrive*. It opens the gate when the car
   enters the circle (15 to 300 m, 60 by default) from outside it, at a speed between the slowest
   (3 km/h) and the fastest (50 km/h), and with *Only when driving towards it* (on by default) only

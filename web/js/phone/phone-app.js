@@ -36,8 +36,8 @@
     });
     await settings.initialize();
     page.hidden = false;
-    // the overview first; at phone width the list of sections is the first screen, the overview one tap away
-    const opened = settings.setActiveSection("overview");
+    // At phone width the list of sections is the first screen in either appearance.
+    const opened = settings.setActiveSection(settings.activeSectionId);
     if (global.matchMedia && global.matchMedia("(max-width: 600px)").matches) {
       app.dataset.view = "list";
       const title = doc.getElementById("settings-title");

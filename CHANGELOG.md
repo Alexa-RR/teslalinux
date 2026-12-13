@@ -15,23 +15,10 @@ version's.
 
 ## [Unreleased]
 
-### Fixed
-
-- With the Car interface, the car page no longer keeps retrying its voice connection after Waze
-  starts. ATL's speech service opened with Waze's phone screen, which the Car interface never
-  shows, so until the first voice search the page knocked on a closed port every few seconds.
-
-### Platform
-
-- ATL's car-app host serves the suggestion host (`ISuggestionHost`: `suggestions` on
-  `/sockets/carapp`, a tapped one comes back as `suggestion`) and `CarContext.startCarApp` /
-  `CarPendingIntent` (`IStartCarApp`). In ATL, `PendingIntent` is `Parcelable` (a binder token, as
-  in AOSP), and an explicit broadcast (one naming a component) reaches only the manifest receiver
-  it names.
-
 ## [1.0.0] - 2026-12-13
 
-teslalinux 1.0: newer Waze, the settings on your phone, and quicker updates and starts.
+teslalinux 1.0: newer Waze, a new Graphite look with suggestions on the map, the settings on your
+phone, and quicker updates and starts.
 
 ### Quicker updates
 
@@ -79,6 +66,45 @@ teslalinux 1.0: newer Waze, the settings on your phone, and quicker updates and 
 - Made for phones and foldables: the cover screen, the unfolded screen, and half folded (the list of
   settings on one side of the fold, the setting on the other).
 
+### Graphite navigation
+
+*Choose Graphite under Settings > Appearance > Panel style.*
+
+- Navigate and Saved places sit together on the map. During a drive, search and alternate
+  routes sit beside End Trip when Waze offers them.
+- Speed appears beside the next turn by default. If you chose Bottom right, the trip panel
+  moves to the left to leave room for the speedometer.
+- Graphite map colours use a pale grey background by day and brighter main roads on charcoal
+  at night. The route is blue in both, and so is Waze's "Best" label on it by day.
+
+### In-car settings
+
+*Choose In-car under Settings > Appearance > Settings appearance.*
+
+- Controls brings display mode, GPS, route following and sound together. The bell opens Overview.
+  Standard stays the default. The car and phone each remember their own choice.
+
+### Settings, rearranged
+
+*Both layouts, on the car's screen and on the phone.*
+
+- A new Appearance section has everything about looks: the settings layout, panel style, day and
+  night, panel size, the speedometer and map colours. Waze keeps its interface, language, typing
+  while driving and its own settings.
+- Map frame rate and map sharpness are in Display now, beside the refresh rate.
+- The two position settings sit together under Tesla > Position: from the car's browser, and the
+  car's own GPS.
+- Sound: Car and Both turn the car's sound on by themselves, and each place has its own volume.
+  The separate switch for the car's browser sound is gone. "Pi speaker" is now Device speaker.
+- The sections are in the same order in both layouts, and Google Play sits with Waze's updates.
+
+### Suggestions on the map
+
+*With the Car interface, once Home or Work is saved in Waze.*
+
+- When nothing else is on the map, Waze's suggestions (Home and Work) sit under Navigate. A tap
+  starts the drive there, as on an Android Auto screen.
+
 ### Fixed
 
 - With the Car interface (Settings > Waze interface > Car), a Waze update no longer goes back to
@@ -87,6 +113,11 @@ teslalinux 1.0: newer Waze, the settings on your phone, and quicker updates and 
   again. The check now waits for Waze's map in the Car interface.
 - Waze 5.29 no longer closes when a drive starts (Go now on the route). Its new trip panel measures
   text down to the end of the last line, which ATL refused.
+- With the Car interface, the car page no longer keeps retrying its voice connection after Waze
+  starts. ATL's speech service opened with Waze's phone screen, which the Car interface never
+  shows, so until the first voice search the page knocked on a closed port every few seconds.
+- The Grok page of the settings no longer slides sideways on a phone when a request in its log
+  has a long word.
 
 ### Platform
 
@@ -105,6 +136,11 @@ teslalinux 1.0: newer Waze, the settings on your phone, and quicker updates and 
 - Builds: `NOCLEAN=1` keeps build directories (`vm-deb.sh build --fast`), step stamps include each
   step's code, `BUILD_PARALLEL=1` runs three tracks (opt-in); `release.yml` caches the built prefix
   and apt downloads, and can use a prebuilt CI image (`ci-image.yml`, `TL_CI_IMAGE`).
+- ATL's car-app host serves the suggestion host (`ISuggestionHost`: `suggestions` on
+  `/sockets/carapp`, a tapped one comes back as `suggestion`) and `CarContext.startCarApp` /
+  `CarPendingIntent` (`IStartCarApp`). In ATL, `PendingIntent` is `Parcelable` (a binder token, as
+  in AOSP), and an explicit broadcast (one naming a component) reaches only the manifest receiver
+  it names.
 
 ## [0.9.6] - 2026-12-12
 

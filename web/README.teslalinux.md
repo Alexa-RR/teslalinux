@@ -37,7 +37,15 @@ Changes from upstream:
   interface's Graphite panels (no Tesla assets), English only with an RTL-ready layout (logical
   properties). Upstream's settings routes are kept and used as before; the new routes are in
   `services/api/api.py`.
-  * The frame: Settings is the page's only page besides the map (see "Pages" below): the map's
+  * **Appearance > Settings appearance** switches between Standard (the default) and In-car on both
+    pages. Each browser remembers its choice in `teslalinux.settingsAppearance`. In-car opens on
+    Controls, with Overview and its alerts under the bell; both layouts list the sections in the
+    same order. The appearance switch leaves the map alone. The display mode buttons follow the Waze
+    car interface's day and night setting when it is running. Otherwise they use
+    `teslalinux.settingsDayNight` (Appearance > Display mode) and Auto follows the system.
+    `js/settings/settings-in-car.js` and `css/settings-in-car.css` use the same settings APIs and
+    a local copy of DM Sans (Latin variable, `@fontsource-variable/dm-sans` 5.3.1).
+  * The Standard frame: Settings is the page's only page besides the map (see "Pages" below): the map's
     settings button opens it, "Map" goes back; a sticky header with the section's title, search across every setting (by title and the
     words a driver might use; a result opens the section and highlights the row; settings of the other
     Waze interface are not offered), a busy line and a "Waze is restarting" pill; a rail with each
@@ -59,24 +67,26 @@ Changes from upstream:
     where it is explained), what needs the driver, and quick controls (where Waze's sound plays, day
     and night, Restart Waze, Restart the device); refreshed every 3 s from `GET /api/status`.
   * **Waze**: the interface (Phone / Car), the keyboard (phone interface only; the car's keyboard is the
-    default), language and time zone, the car's position (upstream's GPS switch), and in the car
-    interface its look (panel style, day and night, panel size) and map (colours, text size, frame
-    rate, sharpness).
-  * **Display**: the picture sent to the car (format, resolution, quality, follow the window size,
-    refresh rate; upstream's `displayState`) and the Pi's graphics speed (`/api/gpuSpeed`, at the next
-    device start).
-  * **Sound**: where Waze's sound plays (`/api/audioOutput`), the Pi speaker and its volume, a test
-    sound (`/api/audioTest`: a chime from the Pi into the sink Waze plays into, so it takes Waze's
-    whole path; the press also starts the car's sound stream), the car's browser audio and its
-    volume, and voice search (car interface only).
+    default), language and time zone, and in the car interface typing while driving and Waze's own
+    settings.
+  * **Appearance**: the settings layout, and in the car interface its look (panel style, day and
+    night, panel size), the speedometer and the map (colours, text size).
+  * **Display**: the picture sent to the car (format, resolution, quality, follow the window size;
+    upstream's `displayState`) and how smooth it is: refresh rate, the car interface's map frame
+    rate and sharpness, and the Pi's graphics speed (`/api/gpuSpeed`, at the next device start).
+  * **Sound**: where Waze's sound plays (`/api/audioOutput`: Car, Device speaker or Both; Car and
+    Both turn upstream's browser audio on), a volume for each (the car's is upstream's browser
+    audio volume, 0 shows as muted), a test sound (`/api/audioTest`: a chime from the Pi into the
+    sink Waze plays into, so it takes Waze's whole path; the press also starts the car's sound
+    stream), and voice search (car interface only).
   * **Updates** also shows a release being made ready in the background ("preparing") and one
     that is ready (switching takes about a minute). The car page itself shows a notice once per
     ready release (`js/core/update-notice.js`, docs/SYSTEM-UPDATES.md): in Drive it only tells,
     parked it offers Switch now.
   * **Tesla** (`js/settings/settings-tesla.js`, `/api/carLink`, docs/TESLA-LINK.md): the car's VIN,
     pairing the device as a read-only key (the car's add-key prompt and the key card), the link's
-    state and the route on the car's screen, Waze following that route, and the car's GPS as Waze's
-    position.
+    state and the route on the car's screen, Waze following that route, and Position: the browser's
+    position (upstream's GPS switch) beside the car's own GPS as Waze's position.
   * **Connections** (replaces upstream's "Network"): the internet now (uplink, LTE operator and bars,
     data, the backup uplinks' own checks, failover and SIM notes, the modem's radio and recovery
     folded; `GET /api/status`, read from `host/teslalinux-uplink`), the hotspot (name, password, country,
@@ -185,11 +195,13 @@ Changes from upstream:
   Two looks, chosen in Settings > Waze interface > Car interface style and kept in the browser's
   local storage (`teslalinux.carInterfaceStyle`, like the page's other display preferences; the
   device keeps nothing): "Rounded" (the default: dark graphite cards, pill buttons, round map
-  buttons) and "Graphite" (frosted light or dark cards with hairline dividers, a single turn card
-  with lanes and the next step, a trip card with an "End drive" foot, the map buttons as frosted
-  tile columns, the search as a card over the live map; `.carapp-graphite` in `carapp.css`, a few
-  structural branches in the renderer; the page's own buttons, `#home-controls`, follow it as a
-  frosted tile group through `carapp-page-graphite`/`carapp-page-night` on the body).
+  buttons) and "Graphite" (translucent day and night panels). On the idle map, Navigate and
+  Saved places open the app’s own screens. Search keeps Home and Work together when available.
+  During navigation, the turn and lanes sit at the upper left. The trip panel shows the arrival
+  time, remaining time and distance, destination and End Trip. Its progress line estimates distance
+  covered from the longest remaining distance seen for this leg since the renderer started. It
+  starts over on a new destination or stop count. Search and alternate routes move beside End Trip
+  when available. Older hosts without icon resource names keep their original actions in the strip.
   The page's own buttons over the display (sound, settings; upstream's black tab in the top right
   corner, `css/app.css`) are floating map buttons like the car interface's: round dark buttons with
   the cards' lift, apart, inset from the corner (also in Phone mode and at phone width), and in the
@@ -222,14 +234,13 @@ Changes from upstream:
   The speedometer (`carapp-speedometer.js`, new): for the app versions the device's
   `tools/apps/waze-speedometer.py` knows, or finds the same code in (`speedometerSupport` in `/api/appInterface`), the app's
   own speedometer is off and its readings arrive on `/sockets/carapp` (`speedometer`); the page draws
-  the current speed in a bubble (red above the limit, by the app's own offset rule) and the road's
-  limit as a red-ringed sign beside it (the US rectangle where the app uses that style), at the bottom
-  right of the map area the panels leave free, in both looks and sized with Panel size. Settings >
-  Waze interface > Speedometer chooses "Speed and limit" (the default), "Limit only" or "Off"
-  (`teslalinux.carSpeedometer`, this browser's); Speedometer position "Bottom right" (the default)
-  or "Under the directions" (below the turn card, or the next-step pill over side panels, else the
-  free map area's top left; `teslalinux.carSpeedometerPosition`). Other app versions keep drawing
-  their own.
+  the current speed (red above the limit, by the app's own offset rule) and the road's limit
+  as a red-ringed sign or US rectangle. Settings > Appearance > Speedometer chooses "Speed and
+  limit" (the default), "Limit only" or "Off" (`teslalinux.carSpeedometer`). Rounded defaults to
+  bottom right, Graphite to top left with the speed beside the turn panel and the sign below.
+  An explicit position (`teslalinux.carSpeedometerPosition`) applies to both looks. With the
+  speed at bottom right, Graphite puts the trip panel at bottom left. Other app versions keep
+  drawing their own speedometer.
   "Map size" (Settings > Waze interface, Car mode only; `teslalinux.carMapSize`: Smaller, Default,
   Larger, Largest = 0.85, 1, 1.25, 1.5) sizes the app's own map text and symbols: the page sends
   `mapScale` to the car-app host, which gives the app the display's density times that factor as the
@@ -285,8 +296,8 @@ Changes from upstream:
   layout, the display size the page asks for (Native: 1184 x 928 at density 284) and the stream
   canvas's backing store come out as in the car. `app.js`, `carapp-controller.js` and
   `device-keyboard.js` do not start in the page that is leaving for the emulator.
-* `fonts/Inter-Regular-car.woff2`, `fonts/Inter-Bold-car.woff2` (new): the Graphite look's text
-  face, Inter 4.001 by The Inter Project Authors (SIL Open Font License 1.1, `fonts/Inter-OFL.txt`,
+* `fonts/Inter-Regular-car.woff2`, `fonts/Inter-Bold-car.woff2` (new): the Graphite look's fallback
+  after DM Sans, Inter 4.001 by The Inter Project Authors (SIL Open Font License 1.1, `fonts/Inter-OFL.txt`,
   github.com/rsms/inter), the static Regular and Bold cut to Latin, Latin-1 and Latin Extended-A
   plus a few signs (U+0020-007E, U+00A0-017F, U+0218-021B, U+02C6, U+02DA, U+02DC, U+2013-2014,
   U+2018-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+20AA, U+20AC, U+2122, U+2190-2193,

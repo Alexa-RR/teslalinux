@@ -204,7 +204,7 @@
       take.disabled = !pos;
       UI.setControl(spot, take);
       auto.push(spot);
-      if (!pos) auto.push(UI.warnbox("The car's position is not known now. Turn on Car's position in Settings > Waze, or link the car in Settings > Tesla.", "location_off"));
+      if (!pos) auto.push(UI.warnbox("The car's position is not known now. Turn on Position from the car's browser, or link the car, in Settings > Tesla.", "location_off"));
 
       const en = UI.row({ id: "gate.auto", title: "Open when I arrive", detail: a.lat == null ? "Set the gate's position first" : "When the car comes into the circle from outside" });
       const tog = UI.toggle(a.enabled, (v) => save(en, { auto: { enabled: v } }, v ? "On. It opens when you arrive" : "Off"), "Open when I arrive");
@@ -318,7 +318,7 @@
         "Use the car's position when this page is closed"),
     });
     groups.push(UI.group("Opening on arrival", [carRow]));
-    if (anyAuto && !st.position) groups.push(UI.warnbox("A gate opens by itself only while the car's position is known: from the car page (Car's position in Settings > Waze) while it is open, or from the car itself (Settings > Tesla) when it is closed.", "location_off"));
+    if (anyAuto && !st.position) groups.push(UI.warnbox("A gate opens by itself only while the car's position is known: from the car page while it is open, or from the car itself when it is closed (both in Settings > Tesla > Position).", "location_off"));
     return groups;
   }
 

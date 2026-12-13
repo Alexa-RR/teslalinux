@@ -207,8 +207,8 @@ Page to host:
   `restrictions` names it) and keeps it for the app's next starts (`ux_restrictions_host_mode` in
   the car service's directory, `<app data>/_system_/car`); a mode the configuration does not
   define falls back to the baseline's restrictions. A name that is not a mode name is ignored.
-- `{"type":"mapScale","scale":S}`: the size of the app's map text and symbols (Settings > Waze
-  interface > Map size: 0.85, 1, 1.25 or 1.5), a factor 0.5 to 2 on the display's density. The car
+- `{"type":"mapScale","scale":S}`: the size of the app's map text and symbols (Settings >
+  Appearance > Map text size: 0.85, 1, 1.25 or 1.5), a factor 0.5 to 2 on the display's density. The car
   display's density becomes the display's times S: the host gives it to the app as the
   `SurfaceContainer`'s dpi (which Waze draws its map at) and as the `CarContext` configuration's
   `densityDpi` (`onConfigurationChanged`), and, as a host does when its surface is replaced, sends

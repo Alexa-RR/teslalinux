@@ -1,10 +1,10 @@
 # Map colours: Waze's map in the Graphite look
 
-Settings > Waze interface > Map colours (car interface):
+Settings > Appearance > Map colours (car interface):
 
 | Choice | What draws it | Restart |
 |---|---|---|
-| **Graphite** | Waze itself, with its map palette recoloured when it starts: grey land, white roads by day and dark roads by night, the route in the look's blue. Traffic, pins, reports and the speedometer stay Waze's. | the app restarts when it is switched on or off |
+| **Graphite** | Waze itself, with its map palette recoloured when it starts: pale grey by day, charcoal at night, a blue route and distinct street and freeway colours. Traffic, pins, reports and the speedometer stay Waze's. | the app restarts when it is switched on or off |
 | **Muted (page)** | the car page, a shader pass over the video (`web/js/display/map-tone.js`), with the Graphite page style | none |
 | **Waze's own** | Waze, unchanged | none |
 
@@ -36,18 +36,28 @@ the APK into its data folder (`/var/lib/tesla/android/waze/base.apk_/`). `libwaz
   it applies to the installed Waze ("verified", or "unverified": it applies to a version nobody
   checked and may not work), and the settings page says so in one line.
 
-The palette comes from the Graphite tokens and the mockup's map: land `#D9DADD` / `#2F3032` (by day a
-shade darker than the panels, so the white roads stand out), buildings and stations `#CDCED2` /
-`#353639`, parks `#C8D2C6` / `#2B332D`, water `#A8AFB9` / `#1C1D20`, roads white (day) or near-black
-greys (night), labels dark (`#505257`, strong `#333438`) by day and light greys by night, route
-`#2F64E8`, the alternative and preview routes in light or dark blues. By day `global_color_mod`, the
+Graphite uses a different road hierarchy in daylight and at night. Daytime freeways are darker
+than the streets. At night, the brighter roads are the larger ones.
+
+| Feature | Day | Night |
+|---|---|---|
+| Land | `#DEDFE0` | `#202227` |
+| Street | `#FAFAFA` | `#41454C` |
+| Freeway | `#B4B8BC` | `#767C84` |
+| Water | `#AFB5BA` | `#12151A` |
+| Route | `#106DE0` | `#2286EE` |
+
+By day `global_color_mod`, the
 tint Waze fades the 3D view's distance into, is the land colour instead of white, so the horizon does
 not wash out. Every replacement keeps the file's length (stat() still describes the file on disk).
 
 Not in the palette file, so Waze's own colours stay: the position arrow (a textured 3D model,
 `skins/default/cars/arrow_model.obj` + `arrow_texture_normal.png`) and the route preview's ETA bubbles
 ("11 min / Best": libwaze puts the colour into its label request, `EtaLabelRequest.labelData.backgroundColor`,
-purple by day and cyan by night, and Waze's Java side draws the bitmap with it).
+purple by day and cyan by night, and Waze's Java side draws the bitmap with it). By day the car page
+turns the purple bubble blue itself: with Graphite map colours and the Graphite page style it runs the
+shader pass of `web/js/display/map-tone.js` with its `labelDay` tone, which moves only that purple
+(`#5111AD`) to the route's blue and leaves every other colour within a tenth of a level.
 
 ## When Waze updates
 

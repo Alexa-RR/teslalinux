@@ -533,11 +533,13 @@
       '<svg viewBox="0 0 120 68" preserveAspectRatio="xMidYMid slice">' + SVG.map("#3b6cf0") +
       '<rect x="6" y="6" width="46" height="34" rx="9" fill="#2b2b2e"/><rect x="12" y="13" width="22" height="5" rx="2.5" fill="#f2f2f2"/><rect x="12" y="23" width="32" height="10" rx="5" fill="#3b6cf0"/><circle cx="106" cy="54" r="8" fill="#2b2b2e"/></svg>',
     graphite: () =>
-      '<svg viewBox="0 0 120 68" preserveAspectRatio="xMidYMid slice">' + SVG.map("#3b6cf0") +
-      '<rect x="6" y="6" width="46" height="34" rx="6" fill="var(--surface)" opacity=".94"/><rect x="12" y="13" width="22" height="5" rx="2" fill="var(--ink)"/><path d="M10 25 H48" stroke="var(--line)" stroke-width="1.2"/><rect x="12" y="29" width="28" height="4" rx="2" fill="var(--ink-3)"/><rect x="98" y="42" width="15" height="21" rx="4" fill="var(--surface)" opacity=".94"/></svg>',
+      '<svg viewBox="0 0 120 68" preserveAspectRatio="xMidYMid slice">' + SVG.map("#1675e4") +
+      '<text x="5" y="16" font-size="13" fill="var(--ink)">47</text><rect x="24" y="5" width="35" height="16" rx="2" fill="var(--surface)"/>' +
+      '<path d="M29 16v-5h6m-3-3 3 3-3 3" fill="none" stroke="var(--ink)" stroke-width="1.7"/><path d="M39 10h10m-10 5h15" stroke="var(--ink-2)" stroke-width="2"/>' +
+      '<rect x="72" y="42" width="42" height="21" rx="2" fill="var(--surface)"/><path d="M76 47h10m10 0h14m-23 11h12" stroke="var(--ink-2)" stroke-width="2"/><path d="M74 53h38" stroke="#1675e4"/></svg>',
     colours: (kind) => {
       const c = {
-        graphite: ["var(--map-land)", "var(--map-road)", "var(--map-park)", "#3b6cf0", "#c9cacd"],
+        graphite: ["var(--map-land)", "var(--map-road)", "var(--map-park)", "#1675e4", "var(--ink-3)"],
         muted: ["#d6d8d4", "#f3f3ef", "#bfcabd", "#5b78cf", "#e2c88f"],
         app: ["#e9edf1", "#ffffff", "#b7e3a8", "#8a5cf0", "#f6c443"],
       }[kind];

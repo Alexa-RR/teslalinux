@@ -40,15 +40,13 @@
   async function render(token) {
     const ctrl = this;
     const api = ctrl.apiClient;
-    let st;
-    try {
-      st = await api.fetchCarLink();
-    } catch (_e) {
-      return [UI.warnbox("The device did not answer.", "error_outline")];
-    }
+    // the car's position from its browser sits with the car's own GPS: two sources of the same thing
+    const [st, browserPos] = await Promise.all([api.fetchCarLink().catch(() => null), ctrl._carPositionRow()]);
+    const position = (rows) => UI.group("Position", [browserPos].concat(rows).filter(Boolean));
+    if (!st) return [UI.warnbox("The device did not answer.", "error_outline"), position([])];
     ctrl.cache.carLink = st;
     if (!st.running || !st.car) {
-      return [UI.group("Tesla", [UI.warnbox("The car link service is not running on the device. Restart the device, or update it if this keeps happening.", "error_outline")])];
+      return [UI.group("Tesla", [UI.warnbox("The car link service is not running on the device. Restart the device, or update it if this keeps happening.", "error_outline")]), position([])];
     }
     const car = st.car;
     const groups = [];
@@ -160,7 +158,6 @@
         return ok;
       }), "Use the car's GPS"),
     });
-    syncRows.push(gpsRow);
     const clock = st.clock || {};
     const carClockOn = st.settings.carClock !== false;
     const clockRow = UI.row({
@@ -178,6 +175,7 @@
       }, on ? "On" : "Off"), "Set the clock from the car"),
     });
     syncRows.push(clockRow);
+    groups.push(position([gpsRow]));
     groups.push(UI.group("With the car", syncRows, car.link === "connected" ? null : "These work while the link is connected."));
 
     // the link's state and the car's route change by themselves: looked at again every 3 s
