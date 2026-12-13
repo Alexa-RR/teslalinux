@@ -65,6 +65,15 @@ teslalinux 1.0: newer Waze, the settings on your phone, and quicker updates and 
 - Made for phones and foldables: the cover screen, the unfolded screen, and half folded (the list of
   settings on one side of the fold, the setting on the other).
 
+### Fixed
+
+- With the Car interface (Settings > Waze interface > Car), a Waze update no longer goes back to
+  the old version after 15 minutes. The check after an update waited for Waze's phone screen, which
+  the Car interface never shows, so every update was undone and that version was not offered
+  again. The check now waits for Waze's map in the Car interface.
+- Waze 5.29 no longer closes when a drive starts (Go now on the route). Its new trip panel measures
+  text down to the end of the last line, which ATL refused.
+
 ### Platform
 
 - Releases carry a payload tarball (`teslalinux-payload-*.tar.zst`: `share/teslalinux` alone) beside
