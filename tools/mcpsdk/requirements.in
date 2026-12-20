@@ -1,0 +1,3 @@
+# The official Model Context Protocol Python SDK, for the MCP servers on the device
+# (services/grok, tools/cardrive). tools/mcpsdk/lock.py resolves this into wheels.lock.
+mcp==2.4.0
