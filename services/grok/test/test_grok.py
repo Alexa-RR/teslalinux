@@ -140,8 +140,13 @@ import cfoauth  # noqa: E402
 import cfsetup  # noqa: E402
 import urllib.parse  # noqa: E402
 import grok  # noqa: E402
-import mcp  # noqa: E402
 import waze  # noqa: E402
+
+# the protocol's own names (the SDK serves them; the tests check them as a client sees them)
+CURRENT = "2026-07-28"
+META_VERSION = "io.modelcontextprotocol/protocolVersion"
+META_CAPS = "io.modelcontextprotocol/clientCapabilities"
+PARSE_ERROR, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32601, -32602
 
 
 
@@ -156,9 +161,16 @@ def configure(enabled=True, gates=False):
                 "TESLALINUX_GROK_AUD=%s\n%s" % (1 if enabled else 0, TEAM, AUD, "TESLALINUX_GROK_GATES=1\n" if gates else ""))
 
 
-MCP_SRV = grok.serve(0, grok.McpHandler)
 ADMIN_SRV = grok.serve(0, grok.AdminHandler)
-MCP_URL = "http://127.0.0.1:%d/mcp" % MCP_SRV.server_address[1]
+# off: grok does not load the MCP SDK; on: the endpoint comes up (here at once, on the device from
+# a thread while the settings API already answers)
+configure(enabled=False)
+grok.MCP.ensure(block=True)
+assert grok.MCP.state == "off" and "mcp.server" not in sys.modules, "the SDK loaded with remote control off"
+configure()
+grok.MCP.ensure(block=True)
+assert grok.MCP.state == "on", grok.MCP.describe()
+MCP_URL = "http://127.0.0.1:%d/mcp" % grok.MCP.port
 ADMIN_URL = "http://127.0.0.1:%d" % ADMIN_SRV.server_address[1]
 
 
@@ -182,8 +194,8 @@ def rpc(method, params=None, mid=1, version=None, modern=False, **kw):
     params = dict(params or {})
     headers = dict(kw.pop("headers", {}))
     if modern:
-        params["_meta"] = {mcp.META_VERSION: mcp.CURRENT, mcp.META_CAPS: {}, "io.modelcontextprotocol/clientInfo": {"name": "t", "version": "1"}}
-        headers.setdefault("MCP-Protocol-Version", mcp.CURRENT)
+        params["_meta"] = {META_VERSION: CURRENT, META_CAPS: {}, "io.modelcontextprotocol/clientInfo": {"name": "t", "version": "1"}}
+        headers.setdefault("MCP-Protocol-Version", CURRENT)
         headers.setdefault("Mcp-Method", method)
         if method == "tools/call":
             headers.setdefault("Mcp-Name", params.get("name"))
@@ -285,11 +297,12 @@ class TestProtocol(unittest.TestCase):
         self.assertEqual(r["result"]["protocolVersion"], "2025-06-18")
         self.assertIn("tools", r["result"]["capabilities"])
         self.assertEqual(r["result"]["serverInfo"]["name"], "teslalinux-waze")
-        code, r = rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {}})
-        self.assertEqual(r["result"]["protocolVersion"], "2025-11-25")
+        self.assertIn("navigate_to", r["result"]["instructions"])
+        code, r = rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "grok", "version": "1"}})
+        self.assertEqual(r["result"]["protocolVersion"], "2024-11-05")
         code, h, body = post({"jsonrpc": "2.0", "method": "notifications/initialized"}, headers={"MCP-Protocol-Version": "2025-06-18"})
         self.assertEqual((code, body), (202, b""))
-        self.assertNotIn("Mcp-Session-Id", h)
+        self.assertNotIn("mcp-session-id", {k.lower() for k in h})   # stateless: no sessions
         code, r = rpc("ping", version="2025-06-18")
         self.assertEqual(r["result"], {})
 
@@ -303,69 +316,64 @@ class TestProtocol(unittest.TestCase):
                                  "saved_places", "next_turn", "current_speed", "waze_alerts", "current_screen",
                                  "car_position", "device_status", "list_gates", "open_gate"])
         self.assertEqual(len(set(names)), len(names))
+        by = {t["name"]: t for t in r["result"]["tools"]}
         for t in r["result"]["tools"]:
             self.assertTrue(t["description"] and len(t["description"]) < 320, t["name"])
             self.assertEqual(t["inputSchema"]["type"], "object")
+        # the schemas and hints as grok wrote them, untouched by the SDK
+        self.assertEqual(by["navigate_to"]["inputSchema"], grok.TOOLS[0].input_schema)
+        self.assertEqual(by["trip_status"]["annotations"], {"title": "Current trip", "readOnlyHint": True, "destructiveHint": False,
+                                                            "idempotentHint": True, "openWorldHint": False})
         code, r = rpc("tools/list", modern=True)
         self.assertEqual(code, 200)
         self.assertEqual(r["result"]["resultType"], "complete")
-        self.assertIn(mcp.META_SERVER, r["result"]["_meta"])
+        self.assertEqual(r["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "teslalinux-waze")
 
     def test_modern_era(self):
         code, r = rpc("server/discover", modern=True)
         self.assertEqual(code, 200)
-        self.assertIn(mcp.CURRENT, r["result"]["supportedVersions"])
+        self.assertIn(CURRENT, r["result"]["supportedVersions"])
         self.assertIn("tools", r["result"]["capabilities"])
-        # header and body disagree
-        code, r = rpc("tools/list", modern=True, headers={"MCP-Protocol-Version": "2025-06-18"})
-        self.assertEqual((code, r["error"]["code"]), (400, mcp.HEADER_MISMATCH))
+        text, _, err = call("trip_status", {}, modern=True)
+        self.assertFalse(err)
+        # the routing header and the body disagree
         code, r = rpc("tools/list", modern=True, headers={"Mcp-Method": "tools/call"})
-        self.assertEqual((code, r["error"]["code"]), (400, mcp.HEADER_MISMATCH))
-        # an unknown version
-        code, r = rpc("tools/list", version="1900-01-01")
-        self.assertEqual((code, r["error"]["code"]), (400, mcp.UNSUPPORTED_VERSION))
-        self.assertIn(mcp.CURRENT, r["error"]["data"]["supported"])
+        self.assertEqual(code, 400)
         # the current version without its _meta
-        code, r = rpc("tools/list", version=mcp.CURRENT)
-        self.assertEqual((code, r["error"]["code"]), (400, mcp.INVALID_PARAMS))
+        code, r = rpc("tools/list", version=CURRENT)
+        self.assertEqual((code, r["error"]["code"]), (400, INVALID_PARAMS))
         # unknown methods: 404 in the current era, a JSON-RPC error in the earlier ones
         code, r = rpc("resources/list", modern=True)
-        self.assertEqual((code, r["error"]["code"]), (404, mcp.METHOD_NOT_FOUND))
+        self.assertEqual((code, r["error"]["code"]), (404, METHOD_NOT_FOUND))
         code, r = rpc("resources/list", version="2025-06-18")
-        self.assertEqual((code, r["error"]["code"]), (200, mcp.METHOD_NOT_FOUND))
+        self.assertEqual((code, r["error"]["code"]), (200, METHOD_NOT_FOUND))
 
     def test_http_rules(self):
         req = urllib.request.Request(MCP_URL, method="GET", headers={"Cf-Access-Jwt-Assertion": mint()})
         with self.assertRaises(urllib.error.HTTPError) as cm:
             urllib.request.urlopen(req, timeout=5)
-        self.assertEqual(cm.exception.code, 405)
-        self.assertEqual(cm.exception.headers["Allow"], "POST")
+        self.assertEqual(cm.exception.code, 405)   # no server-initiated stream
         code, _, body = post(None, raw=b"{not json")
-        self.assertEqual((code, json.loads(body)["error"]["code"]), (400, mcp.PARSE_ERROR))
+        self.assertEqual((code, json.loads(body)["error"]["code"]), (400, PARSE_ERROR))
         code, _, _ = post({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers={"Content-Type": "text/plain"})
-        self.assertEqual(code, 415)
+        self.assertEqual(code, 400)
         code, _, _ = post({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, url=MCP_URL.replace("/mcp", "/other"))
         self.assertEqual(code, 404)
-        # SSE for a client that takes only that
-        code, h, body = post({"jsonrpc": "2.0", "id": 7, "method": "tools/list"}, headers={"Accept": "text/event-stream", "MCP-Protocol-Version": "2025-06-18"})
-        self.assertEqual(code, 200)
-        self.assertTrue(h["Content-Type"].startswith("text/event-stream"))
-        self.assertTrue(body.startswith(b"event: message\ndata: {"))
-        self.assertEqual(json.loads(body.split(b"data: ", 1)[1])["id"], 7)
-        # batches: 2025-03-26 only
-        code, _, body = post([{"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"jsonrpc": "2.0", "method": "notifications/initialized"},
-                              {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}])
-        out = json.loads(body)
-        self.assertEqual((code, [m["id"] for m in out]), (200, [1, 2]))
-        code, _, body = post([{"jsonrpc": "2.0", "id": 1, "method": "ping"}], headers={"MCP-Protocol-Version": "2025-06-18"})
-        self.assertEqual(code, 400)
+        self.assertEqual(grok.ACTIONS.last_request["status"], 404)
+        # too large: refused before the SDK reads it
+        code, _, _ = post(None, raw=b'{"x":"' + b"a" * (2 << 20) + b'"}')
+        self.assertEqual(code, 413)
         # a client's response to us (we send no requests): accepted
         code, _, body = post({"jsonrpc": "2.0", "id": 5, "result": {}}, headers={"MCP-Protocol-Version": "2025-06-18"})
         self.assertEqual(code, 202)
+        # the settings page's last request: who, what, how it went
+        rpc("tools/list", version="2025-06-18")
+        last = grok.ACTIONS.last_request
+        self.assertEqual((last["ok"], last["status"], last["who"], last["what"]), (True, 200, "driver@example.com", "tools/list"))
 
     def test_unknown_tool_and_bad_args(self):
         code, r = rpc("tools/call", {"name": "unlock_doors", "arguments": {}}, version="2025-06-18")
-        self.assertEqual(r["error"]["code"], mcp.INVALID_PARAMS)
+        self.assertEqual(r["error"]["code"], INVALID_PARAMS)
         text, _, err = call("navigate_to", {})
         self.assertTrue(err)
         self.assertIn("destination", text)

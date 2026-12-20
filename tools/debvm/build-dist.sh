@@ -5,7 +5,7 @@
 #   build-dist.sh [all]          every step in order, skipping steps already done for the same pins
 #   build-dist.sh STEP...        only these: vixl wolfssl bionic art libcored8 coreoj wolfjsse opensles atl
 #                                wayland wayland-protocols libdrm pixman xkbcommon wlroots tacomp mesa tlplay
-#                                cloudflared
+#                                cloudflared mcpsdk
 #   build-dist.sh --force STEP   redo a step although its stamp says done
 #   build-dist.sh status         which steps are done, for which pins
 # Then tools/debvm/pack-dist.sh packs the prefix for tools/pios/install.sh.
@@ -48,6 +48,7 @@ if [[ -n "${TL_REPO:-}" ]]; then
   TACOMP_SRC="$TL_REPO/services/display"
   TLPLAY_SRC="$TL_REPO/tools/appupdate"
   CARKEY_SRC="$TL_REPO/services/carkey"
+  MCPSDK_SRC="$TL_REPO/tools/mcpsdk"
 else
   # the VM: the copies vm-deb.sh pushes (provision, push-patches, push-tacomp)
   VERSIONS_ENV="${VERSIONS_ENV:-$HOME/versions.env}"
@@ -58,6 +59,7 @@ else
   TACOMP_SRC="$HOME/tacomp"
   TLPLAY_SRC="$HOME/appupdate"
   CARKEY_SRC="$HOME/carkey"
+  MCPSDK_SRC="$HOME/mcpsdk"
 fi
 # shellcheck source=versions.env
 . "$VERSIONS_ENV"
@@ -502,7 +504,16 @@ step_cloudflared() {
   "$PREFIX/bin/cloudflared" --version
 }
 
-ALL=(vixl wolfssl bionic art libcored8 coreoj wolfjsse boringssl conscrypt opensles atl wayland wayland-protocols libdrm pixman xkbcommon wlroots tacomp mesa tlplay carkey cloudflared)
+# --- mcpsdk: the official MCP Python SDK and its dependencies, from tools/mcpsdk/wheels.lock (each
+# wheel's SHA-256 checked) into $PREFIX/lib/python, byte-compiled with hash-checked .pyc (the same
+# bytes every build, so the runtime hash stays put). Optional at run time: grok loads it only when
+# Grok remote control is on (services/grok/mcpserver.py); cardrive's MCP server uses it too ---
+step_mcpsdk() {
+  [[ -f "$MCPSDK_SRC/vendor.py" && -f "$MCPSDK_SRC/wheels.lock" ]] || die "the MCP SDK's lock is not in $MCPSDK_SRC"
+  python3 "$MCPSDK_SRC/vendor.py" "$PREFIX/lib/python" --lock "$MCPSDK_SRC/wheels.lock" --cache "$B/mcpsdk-wheels"
+}
+
+ALL=(vixl wolfssl bionic art libcored8 coreoj wolfjsse boringssl conscrypt opensles atl wayland wayland-protocols libdrm pixman xkbcommon wlroots tacomp mesa tlplay carkey cloudflared mcpsdk)
 pins_of() { # what a step's stamp records: its pins plus the hash of the patches it applies
   case "$1" in
     vixl) echo "$VIXL_URL $VIXL_MESON_PATCH_SHA256" ;;
@@ -536,6 +547,7 @@ pins_of() { # what a step's stamp records: its pins plus the hash of the patches
     tlplay) echo "${TL_RUST_TARGET_CPU:-} $(find "$TLPLAY_SRC/src" "$TLPLAY_SRC/Cargo.toml" "$TLPLAY_SRC/Cargo.lock" -type f 2>/dev/null | sort | xargs cat 2>/dev/null | sha256sum | cut -c1-16)" ;;
     carkey) echo "$(find "$CARKEY_SRC" -maxdepth 1 -type f \( -name "*.go" -o -name go.mod -o -name go.sum \) 2>/dev/null | sort | xargs cat 2>/dev/null | sha256sum | cut -c1-16)" ;;
     cloudflared) echo "$CLOUDFLARED_VERSION $CLOUDFLARED_SHA256" ;;
+    mcpsdk) echo "$(cat "$MCPSDK_SRC/wheels.lock" "$MCPSDK_SRC/vendor.py" 2>/dev/null | sha256sum | cut -c1-16) $(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" ;;
   esac
 }
 # a step's stamp: its pins and its own code (with meson_build, which most steps use), so a build dir
@@ -601,7 +613,7 @@ case "${1:-all}" in
       p_atl=$!
       ( JOBS=$half_jobs run_track wayland wayland-protocols libdrm pixman xkbcommon wlroots tacomp mesa ) &
       p_disp=$!
-      ( run_track tlplay carkey cloudflared ) &
+      ( run_track tlplay carkey cloudflared mcpsdk ) &
       p_tools=$!
       fail=0
       wait "$p_atl" || fail=1

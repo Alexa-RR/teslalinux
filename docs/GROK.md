@@ -293,11 +293,23 @@ to sign in again after two weeks.
 | Waze | ATL's car app channel `127.0.0.1:9995` (Car mode, one connection kept open) and intent channel `127.0.0.1:9993` (Phone mode) |
 | Reads | the GPS feed `127.0.0.1:9997`, the settings API's `/api/status` (`127.0.0.1:8081`), the gates service `127.0.0.1:8082` |
 
-The MCP server speaks Streamable HTTP, statelessly: the current revision (2026-07-28: no
-handshake, `server/discover`, the version in every request) and the earlier ones (2025-03-26 to
-2025-11-25: `initialize`, no session id issued). Tests: `python3 services/grok/test/test_grok.py`
-(local stand-ins for Cloudflare's API, Access's keys and Waze's car host; needs
-`python3-cryptography`). Raspberry Pi OS only: the Alpine image has no units for it yet.
+The MCP endpoint is built on the official MCP Python SDK (`services/grok/mcpserver.py`). It
+speaks Streamable HTTP statelessly, with JSON answers. It serves the current revision (2026-07-28:
+no handshake, `server/discover`, the version in every request) and the earlier ones (`initialize`,
+no session id issued). Grok's own checks run before the SDK sees a request: remote control is on,
+the Origin is allowed, the Access token is valid, and the path is `/mcp`.
+
+The SDK is loaded only once remote control is on, so a device that does not use Grok does not
+pay for it. On a Pi 4 it takes about 3.5 s of CPU to load, in a thread of its own (the settings
+API answers meanwhile), and the service grows from about 31 MB to about 75 MB. The dist ships the
+SDK in `/opt/teslalinux/lib/python` (`tools/mcpsdk`: pinned wheels with their hashes, the
+`mcpsdk` step of `build-dist.sh`). Without it, Settings > Grok says that the endpoint is not in
+this version.
+
+Tests: `python3 services/grok/test/test_grok.py` (local stand-ins for Cloudflare's API, Access's
+keys and Waze's car host). They need `python3-cryptography` and the SDK, for example a venv with
+`pip install -r tools/mcpsdk/requirements.in`. Raspberry Pi OS only: the Alpine image has no units
+for it yet.
 
 ## For the maintainer: the Cloudflare OAuth client
 

@@ -152,7 +152,9 @@ case "${1:-}" in
     cp -R "$REPO/tools/appupdate/src" "$REPO/tools/appupdate/Cargo.toml" "$REPO/tools/appupdate/Cargo.lock" "$REPO/tools/appupdate/.cargo" "$tmp/appupdate/"
     # and its carkey step (services/carkey, when Go exists)
     mkdir -p "$tmp/carkey"; cp "$REPO"/services/carkey/*.go "$REPO/services/carkey/go.mod" "$REPO/services/carkey/go.sum" "$tmp/carkey/"
-    COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -C "$tmp" -cf - . | bash "$VMMAC" ssh 'rm -rf ~/atl-native-patches ~/debvm-patches ~/debvm-bootcp ~/appupdate ~/carkey && tar -xf - -C ~ && ls ~/atl-native-patches | wc -l'
+    # and its mcpsdk step (the MCP SDK's pinned wheels)
+    mkdir -p "$tmp/mcpsdk"; cp "$REPO/tools/mcpsdk/vendor.py" "$REPO/tools/mcpsdk/wheels.lock" "$tmp/mcpsdk/"
+    COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -C "$tmp" -cf - . | bash "$VMMAC" ssh 'rm -rf ~/atl-native-patches ~/debvm-patches ~/debvm-bootcp ~/appupdate ~/carkey ~/mcpsdk && tar -xf - -C ~ && ls ~/atl-native-patches | wc -l'
     log "pushed $(ls "$P"/atl-waze/native-*.sh | wc -l | tr -d ' ') native patch scripts + the bionic patch"
     ;;
   push-tacomp)

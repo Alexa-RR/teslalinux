@@ -10,7 +10,7 @@
 
 Nothing is reachable from outside unless the driver turns it on: the switch (off by default) starts
 cloudflared (teslalinux-cloudflared.service) and lets the MCP endpoint answer. docs/GROK.md has the
-setup; mcp.py the protocol, accessjwt.py the token check, waze.py the tools, cfsetup.py the
+setup; mcpserver.py the protocol (the MCP SDK), accessjwt.py the token check, waze.py the tools, cfsetup.py the
 automated Cloudflare setup.
 
 Settings (/etc/teslalinux/grok.env, written by teslalinux-set-grok as root; not secret):
@@ -47,7 +47,7 @@ import cfsetup
 import controls
 import gatectl
 import info
-import mcp
+import mcpserver
 import routes
 import stops
 import waze
@@ -237,7 +237,7 @@ STEPS = {"type": "object", "properties": {"steps": {"type": "integer", "minimum"
 
 
 def tool(name, title, description, schema, fn, hints, lock=True):
-    return mcp.Tool(name, title, description, schema, _tool(fn, name, lock), hints)
+    return mcpserver.Tool(name, title, description, schema, _tool(fn, name, lock), hints)
 
 
 EXTRA_TOOLS = [
@@ -312,7 +312,7 @@ EXTRA_TOOLS = [
 ]
 
 TOOLS = [
-    mcp.Tool(
+    mcpserver.Tool(
         "navigate_to", "Navigate to a place",
         "Start Waze navigation: destination (text Waze searches), latitude and longitude, a Waze link, or a resultId. Or "
         "destinations, places in visiting order: Waze drives to the last, the others become stops as far as Waze "
@@ -323,7 +323,7 @@ TOOLS = [
          "additionalProperties": False},
         _tool(navigate, "navigate_to"),
         {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}),
-    mcp.Tool(
+    mcpserver.Tool(
         "search_places", "Search places in Waze",
         "Waze's own search around the car (Car mode): places with name, distance, Waze's info line and a resultId for "
         "navigate_to, add_stop or place_details. addresses: true also reads each place's card (slower). The car "
@@ -335,14 +335,14 @@ TOOLS = [
         }, "required": ["query"], "additionalProperties": False},
         _tool(lambda a: waze.search_places(a), "search_places"),
         READ),
-    mcp.Tool(
+    mcpserver.Tool(
         "place_details", "A place's card",
         "What Waze's card shows for a search_places result: its address, opening hours, rating, prices or other "
         "lines Waze has, and the actions it offers (Car mode only).",
         {"type": "object", "properties": {"resultId": RESULT_ID}, "required": ["resultId"], "additionalProperties": False},
         _tool(lambda a: waze.place_details(a), "place_details"),
         READ),
-    mcp.Tool(
+    mcpserver.Tool(
         "add_stop", "Add a stop",
         "During a drive, add a stop before the destination as Waze's car screen does (a place's card, Add a stop): "
         "place (Waze's first result is taken), latitude and longitude, a Waze link, or a resultId. One stop per drive; "
@@ -355,13 +355,13 @@ TOOLS = [
         }, "additionalProperties": False},
         _tool(lambda a: stops.add_stop(a), "add_stop"),
         {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}),
-    mcp.Tool(
+    mcpserver.Tool(
         "remove_stop", "Remove a stop",
         "Remove the drive's stop. Waze's car interface has no way to remove a stop, so this explains what to do instead.",
         {"type": "object", "properties": {}, "additionalProperties": False},
         _tool(lambda a: stops.remove_stop(a), "remove_stop", lock=False),
         {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}),
-    mcp.Tool(
+    mcpserver.Tool(
         "trip_status", "Current trip",
         "Waze's current trip: whether it is navigating, the destination, arrival time, distance and time left, the "
         "stops Waze counts (with the estimates then to the next stop), and the next turn (Car mode only). Answered "
@@ -369,13 +369,13 @@ TOOLS = [
         {"type": "object", "properties": {}, "additionalProperties": False},
         _tool(lambda a: waze.trip_status(a), "trip_status", lock=False),
         READ),
-    mcp.Tool(
+    mcpserver.Tool(
         "stop_navigation", "Stop navigation",
         "End Waze's current navigation (Car mode only).",
         {"type": "object", "properties": {}, "additionalProperties": False},
         _tool(lambda a: waze.stop_navigation(a), "stop_navigation"),
         {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}),
-    mcp.Tool(
+    mcpserver.Tool(
         "report", "Report to Waze",
         "Send a Waze report at the car's position (Car mode): category (Traffic, Police, Hazard, Crash, Blocked lane, "
         "Bad weather, Animal, Map Issue) and kind (Standstill, Mobile camera, Pothole, Left lane, ...). Other drivers "
@@ -388,14 +388,14 @@ TOOLS = [
         }, "required": ["category"], "additionalProperties": False},
         _tool(lambda a: waze.report(a), "report"),
         {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True}),
-    mcp.Tool(
+    mcpserver.Tool(
         "report_types", "Waze's report types",
         "The report categories and kinds Waze's car screen offers now, with ids for report (Car mode only).",
         {"type": "object", "properties": {}, "additionalProperties": False},
         _tool(lambda a: waze.report_types(a), "report_types"),
         {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}),
 ] + EXTRA_TOOLS
-SERVER = mcp.Server("teslalinux-waze", VERSION, TOOLS, INSTRUCTIONS)
+SERVER_NAME = "teslalinux-waze"
 
 
 # ------------------------------------------------------------------ the MCP endpoint
@@ -411,14 +411,15 @@ def origin_ok(origin, hostname):
 
 
 def check_request(headers, cfg, now=None):
-    """(status, message, claims): 200 with the token's claims, else the refusal."""
+    """(status, message, claims): 200 with the token's claims, else the refusal. headers: names in
+    lower case."""
     if not cfg["enabled"]:
         return 503, "Remote control is turned off on the device (Settings > Grok).", None
     if not cfg["teamDomain"] or not cfg["aud"]:
         return 503, "Remote control is not set up on the device (the Access team domain and AUD tag).", None
-    if not origin_ok(headers.get("Origin"), cfg["hostname"]):
+    if not origin_ok(headers.get("origin"), cfg["hostname"]):
         return 403, "Origin not allowed.", None
-    token = headers.get("Cf-Access-Jwt-Assertion")
+    token = headers.get("cf-access-jwt-assertion")
     if not token:
         return 401, "Missing Cloudflare Access token.", None
     try:
@@ -428,60 +429,64 @@ def check_request(headers, cfg, now=None):
     return 200, None, claims
 
 
-class McpHandler(BaseHTTPRequestHandler):
-    server_version = "teslalinux-grok"
-    sys_version = ""
-    protocol_version = "HTTP/1.1"
+def check_mcp(headers, path):
+    """The endpoint's guard (mcpserver.Guard): (status, message, who) for one request."""
+    status, why, claims = check_request(headers, settings())
+    if status != 200:
+        return status, why, None
+    who = claims.get("email") or claims.get("sub") or claims.get("common_name") or "?"
+    if path not in MCP_PATHS:
+        return 404, "Not found: the MCP endpoint is /mcp.", who
+    return 200, None, who
 
-    def log_message(self, fmt, *args):
-        pass
 
-    def _send(self, code, headers, body):
-        self.send_response(code)
-        for k, v in headers.items():
-            self.send_header(k, v)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        if body and self.command != "HEAD":
-            self.wfile.write(body)
+class McpEndpoint:
+    """The MCP endpoint on MCP_PORT, started the first time remote control is on (at start, when the
+    settings turn it on, or when teslalinux-set-grok did): until then the MCP SDK is not loaded, so
+    a device that never uses Grok pays neither its memory nor its import time. Once loaded it stays:
+    turned off, every request is refused (check_request)."""
 
-    def _refuse(self, code, message):
-        body = json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32001 if code in (401, 403) else -32000, "message": message}}).encode()
-        self._send(code, {"Content-Type": "application/json", "Cache-Control": "no-store"}, body)
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.state = "off"        # off, loading, on, unavailable (no SDK), failed
+        self.error = None
+        self.port = None
+        self.loaded_in = None
 
-    def _handle(self):
-        path = urllib.parse.urlsplit(self.path).path
-        cfg = settings()
-        n = int(self.headers.get("Content-Length") or 0)
-        if n < 0 or n > mcp.MAX_BODY:
-            self._refuse(413, "request body too large")
-            self.close_connection = True
+    def ensure(self, block=False):
+        """Starts the endpoint when remote control is on and it is not running yet."""
+        with self.lock:
+            if self.state != "off" or not settings()["enabled"]:
+                return
+            self.state = "loading"
+        t = threading.Thread(target=self._load, daemon=True, name="mcp-load")
+        t.start()
+        if block:
+            t.join()
+
+    def _load(self):
+        t0 = time.monotonic()
+        if not mcpserver.available():
+            self.state, self.error = "unavailable", "the MCP SDK is not installed (%s)" % mcpserver.SDK_DIR
+            log("MCP endpoint unavailable: " + self.error)
             return
-        body = self.rfile.read(n) if n else b""
-        status, why, claims = check_request(self.headers, cfg)
-        if status != 200:
-            ACTIONS.request(False, status, None, why)
-            self._refuse(status, why)
-            return
-        who = claims.get("email") or claims.get("sub") or claims.get("common_name") or "?"
-        if path not in MCP_PATHS:
-            ACTIONS.request(False, 404, who, path)
-            self._refuse(404, "Not found: the MCP endpoint is /mcp.")
-            return
-        code, headers, out = SERVER.handle_http(self.command, self.headers, body, {"who": who})
-        what = None
         try:
-            m = json.loads(body.decode()) if body else None
-            what = m.get("method") if isinstance(m, dict) else "batch"
-        except ValueError:
-            pass
-        ACTIONS.request(code < 400, code, who, what)
-        self._send(code, headers, out)
+            self.port = mcpserver.start(SERVER_NAME, VERSION, INSTRUCTIONS, TOOLS, check_mcp,
+                                        lambda ok, status, who, what: ACTIONS.request(ok, status, who, what),
+                                        BIND, MCP_PORT)
+        except Exception as e:  # an import that fails, a port that is taken: told on the settings page
+            self.state, self.error = "failed", "%s: %s" % (type(e).__name__, e)
+            log("MCP endpoint failed: " + self.error)
+            return
+        self.loaded_in = round(time.monotonic() - t0, 1)
+        self.state, self.error = "on", None
+        log("MCP endpoint on %s:%d/mcp (the SDK loaded in %.1f s)" % (BIND, self.port, self.loaded_in))
 
-    do_POST = _handle
-    do_GET = _handle
-    do_DELETE = _handle
-    do_PUT = _handle
+    def describe(self):
+        return {"state": self.state, "error": self.error}
+
+
+MCP = McpEndpoint()
 
 
 # ------------------------------------------------------------------ the settings API
@@ -515,7 +520,7 @@ def status():
     return {"ok": True, "settings": cfg, "tunnel": tunnel_state(), "lastRequest": ACTIONS.last_request,
             "actions": ACTIONS.recent(), "interface": waze.interface(),
             "endpoint": ("https://%s/mcp" % cfg["hostname"]) if cfg["hostname"] else None,
-            "tokenPermissions": [" ".join(p) for p in cfsetup.TOKEN_PERMISSIONS],
+            "tokenPermissions": [" ".join(p) for p in cfsetup.TOKEN_PERMISSIONS], "mcp": MCP.describe(),
             "connect": {"available": OAUTH.available(), "scopes": cfoauth.SCOPES, "last": OAUTH.last,
                         "redirectUri": "https://%s%s" % (device_host(), cfoauth.CALLBACK_PATH)}}
 
@@ -528,6 +533,8 @@ def post_settings(req):
     if not out:
         return 400, {"ok": False, "message": "nothing to change"}
     ok, msg = run_helper(out)
+    if ok:
+        MCP.ensure()
     return (200 if ok else 400), {"ok": ok, "message": msg, "settings": settings()}
 
 
@@ -552,6 +559,7 @@ def post_setup(req):
                           "email": req.get("email", "").strip(), "tunnelToken": r["tunnelToken"], "enabled": True})
     if not ok:
         return 500, {"ok": False, "message": "Cloudflare is set up, but the device did not store it: " + msg, "steps": r["steps"]}
+    MCP.ensure()
     note = None
     if "onetimepin" not in r["loginMethods"]:
         note = ("Your Zero Trust organization has no One-time PIN login: sign in with %s (or add One-time PIN in "
@@ -572,8 +580,11 @@ OAUTH = cfoauth.Flow(client_id=os.environ.get("TESLALINUX_GROK_CF_CLIENT_ID", cf
 
 def store_setup(r, email):
     """What the tunnel needs, stored by teslalinux-set-grok (the tunnel token root-only); remote control on."""
-    return run_helper({"hostname": r["hostname"], "teamDomain": r["teamDomain"], "aud": r["aud"], "email": email,
-                       "tunnelToken": r["tunnelToken"], "enabled": True})
+    out = run_helper({"hostname": r["hostname"], "teamDomain": r["teamDomain"], "aud": r["aud"], "email": email,
+                      "tunnelToken": r["tunnelToken"], "enabled": True})
+    if out[0]:
+        MCP.ensure()
+    return out
 
 
 def post_oauth_start(req):
@@ -744,12 +755,13 @@ def serve(port, handler):
 
 def main():
     os.makedirs(STATE_DIR, exist_ok=True)
-    serve(MCP_PORT, McpHandler)
     serve(ADMIN_PORT, AdminHandler)
-    log("MCP endpoint on %s:%d/mcp, settings on %s:%d (%s)" % (BIND, MCP_PORT, BIND, ADMIN_PORT,
-                                                               "on" if settings()["enabled"] else "off"))
+    log("settings on %s:%d; remote control %s" % (BIND, ADMIN_PORT, "on" if settings()["enabled"] else "off"))
+    # the MCP endpoint once remote control is on: now, or when the settings change (the page goes
+    # through this service, teslalinux-set-grok may be run by hand: both end up in grok.env)
     while True:
-        time.sleep(3600)
+        MCP.ensure()
+        time.sleep(5)
 
 
 if __name__ == "__main__":

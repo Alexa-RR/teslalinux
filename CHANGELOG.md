@@ -15,6 +15,21 @@ version's.
 
 ## [Unreleased]
 
+### Platform
+
+*Grok's MCP endpoint runs on the official MCP Python SDK, and loads only when Grok is turned on.*
+
+- Grok remote control's endpoint is now built on the official MCP Python SDK instead of grok's own
+  protocol code. It serves the same tools and the same protocol revisions, behind the same checks
+  (the Cloudflare Access token and the Origin). The SDK is loaded the first time remote control is
+  turned on, so a device that does not use Grok starts as before and its Grok service uses less
+  memory than before (about 31 MB instead of 35 MB). With Grok on, the service uses about 75 MB.
+- The dist carries the SDK in `/opt/teslalinux/lib/python`, pinned with its hashes
+  (`tools/mcpsdk`).
+- `tools/cardrive` drives the car display for tests from the device: a command line and an MCP
+  server that read the app's screen (ATL's new inspector, `ATL_INSPECT_PORT`) and the car template,
+  tap by text, type, scroll and take screenshots.
+
 ## [1.0.1] - 2026-12-20
 
 Waze keeps its voice directions when the connection drops as it starts.

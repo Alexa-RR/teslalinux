@@ -283,6 +283,12 @@
     UI.setControl(sw, tog);
     const facts = UI.facts([
       ["Tunnel", !s.enabled ? "Off" : t.connected ? "Connected (" + t.connections + ")" : t.unit === "active" ? "Connecting…" : "Not running", !s.enabled ? null : t.connected ? "ok" : "bad"],
+      // the MCP endpoint loads when remote control is first turned on (a few seconds on a Pi 4)
+      s.enabled && st.mcp && st.mcp.state !== "on" ? ["Grok's endpoint",
+        st.mcp.state === "loading" || st.mcp.state === "off" ? "Starting…"
+          : st.mcp.state === "unavailable" ? "Not in this version: update the device"
+            : "Did not start: " + (st.mcp.error || "unknown error"),
+        st.mcp.state === "loading" || st.mcp.state === "off" ? null : "bad"] : null,
       st.endpoint ? ["Connector address", st.endpoint] : null,
       ["Last request", st.lastRequest ? UI.fmt.ago(st.lastRequest.t) + (st.lastRequest.who ? " · " + st.lastRequest.who : "") + (st.lastRequest.ok ? "" : " · refused (" + st.lastRequest.status + ")") : "None yet",
         st.lastRequest && !st.lastRequest.ok ? "warn" : null],

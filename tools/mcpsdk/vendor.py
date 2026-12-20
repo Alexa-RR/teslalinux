@@ -112,7 +112,9 @@ def main():
     here = "%d.%d" % sys.version_info[:2]
     if not a.no_compile:
         if here == target:
-            ok = compileall.compile_dir(staging, quiet=1, workers=0,
+            # ddir: the .pyc files name their sources where they will be (DEST, not the staging
+            # directory), for tracebacks, and so the same DEST gives the same bytes every build
+            ok = compileall.compile_dir(staging, quiet=1, workers=0, ddir=os.path.abspath(a.dest),
                                         invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
             if not ok:
                 raise SystemExit("vendor: byte-compiling failed")
