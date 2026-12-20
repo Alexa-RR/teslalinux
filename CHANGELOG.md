@@ -15,6 +15,10 @@ version's.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-20
+
+Waze keeps its voice directions when the connection drops as it starts.
+
 ### Waze keeps its voice
 
 *Voice directions no longer stop for a whole drive when the connection drops as Waze starts.*
@@ -1711,7 +1715,8 @@ Wi-Fi and LTE, Audio, GPS, Language and region, Keyboard and App updates.
   and versionCode, keeps the previous version), `tools/appupdate/` (`tlplay`, `teslalinux-appupdate`).
 - The Alpine image (`tools/image/`, `docs/ALPINE-IMAGE.md`), a second, experimental target.
 
-[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.6...v1.0.0
 [0.9.6]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.4...v0.9.5
