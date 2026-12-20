@@ -15,6 +15,26 @@ version's.
 
 ## [Unreleased]
 
+### Waze keeps its voice
+
+*Voice directions no longer stop for a whole drive when the connection drops as Waze starts.*
+
+- Waze now remembers its voice across restarts of the device. It used to look it up online at every
+  start, a minute after signing in, and when the connection dropped at that moment (driving out of
+  an underground car park, the hotspot switching between LTE and Wi-Fi) it stayed silent until it
+  was restarted. Now it has its voice as soon as it starts, also with no connection, from the
+  second start after this update on.
+- A new or changed voice is ready in about a second instead of a minute, and choosing a voice
+  with a download (Settings > Voice and sound in the Phone interface) now works.
+
+### Platform
+
+- ATL at 053fada8: `Context.getCacheDir()` and `getCodeCacheDir()` are `<data dir>/cache` and
+  `<data dir>/code_cache` as in AOSP (they were in `/tmp/atl_cache`, emptied at every boot), and
+  `DownloadManager` notifies content observers of `content://downloads/my_downloads/<id>` and
+  `all_downloads/<id>` on every change, with `query()`'s Cursor registered for them (Waze waits on
+  that observer for its voice files and gave up after 60 s).
+
 ## [1.0.0] - 2026-12-13
 
 teslalinux 1.0: newer Waze, a new Graphite look with suggestions on the map, the settings on your
