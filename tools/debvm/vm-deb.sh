@@ -154,7 +154,9 @@ case "${1:-}" in
     mkdir -p "$tmp/carkey"; cp "$REPO"/services/carkey/*.go "$REPO/services/carkey/go.mod" "$REPO/services/carkey/go.sum" "$tmp/carkey/"
     # and its mcpsdk step (the MCP SDK's pinned wheels)
     mkdir -p "$tmp/mcpsdk"; cp "$REPO/tools/mcpsdk/vendor.py" "$REPO/tools/mcpsdk/wheels.lock" "$tmp/mcpsdk/"
-    COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -C "$tmp" -cf - . | bash "$VMMAC" ssh 'rm -rf ~/atl-native-patches ~/debvm-patches ~/debvm-bootcp ~/appupdate ~/carkey ~/mcpsdk && tar -xf - -C ~ && ls ~/atl-native-patches | wc -l'
+    # and its appsettings step (the Waze settings adapter)
+    mkdir -p "$tmp/waze-settings"; cp -R "$REPO/tools/apps/waze-settings/src" "$REPO/tools/apps/waze-settings/build.sh" "$tmp/waze-settings/"
+    COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -C "$tmp" -cf - . | bash "$VMMAC" ssh 'rm -rf ~/atl-native-patches ~/debvm-patches ~/debvm-bootcp ~/appupdate ~/carkey ~/waze-settings ~/mcpsdk && tar -xf - -C ~ && ls ~/atl-native-patches | wc -l'
     log "pushed $(ls "$P"/atl-waze/native-*.sh | wc -l | tr -d ' ') native patch scripts + the bionic patch"
     ;;
   push-tacomp)

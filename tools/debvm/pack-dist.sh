@@ -156,6 +156,7 @@ PAYLOAD=(
   services/display/test/ws-client.py
   web tools/web/prepare-web.py
   tools/apps/install-app.sh tools/apps/apk-info.py tools/apps/apk_verify.py tools/apps/waze-map-pacing.py tools/apps/waze-speedometer.py
+  tools/apps/waze-settings/maps
   tools/appupdate/install.sh tools/appupdate/teslalinux-appupdate tools/appupdate/device.properties
   tools/pios/install.sh tools/atl-vm/mk-android-tzdata.py docs/APP-UPDATES.md
   host/appstyle tools/appstyle/mapskin.py docs/MAP-COLOURS.md

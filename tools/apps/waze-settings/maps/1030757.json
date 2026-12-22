@@ -1,0 +1,413 @@
+{
+  "versionCode": 1030757,
+  "versionName": "5.29.0.0",
+  "scopeId": "teslalinux-settings",
+  "theme": "SettingActivity",
+  "classes": {
+    "koinGlobal": "org.a.d.b.a",
+    "kclass": "g.h.b.m",
+    "typeQualifier": "org.a.d.i.c",
+    "scopeHost": "com.waze.settings.SettingsNavHostFragment",
+    "viewModel": "com.waze.settings.gm",
+    "node": "com.waze.settings.tree.f",
+    "container": "com.waze.settings.tree.g",
+    "pageBase": "com.waze.settings.tree.n",
+    "group": "com.waze.settings.tree.d.n",
+    "toggle": "com.waze.settings.tree.d.t",
+    "choice": "com.waze.settings.tree.d.d",
+    "option": "com.waze.settings.tree.d.g",
+    "optionHolder": "com.waze.settings.tree.m",
+    "slider": "com.waze.settings.tree.d.s",
+    "freeText": "com.waze.settings.tree.d.m",
+    "editText": "com.waze.settings.tree.d.k",
+    "ref": "com.waze.settings.tree.p",
+    "custom": "com.waze.settings.tree.h",
+    "report": "com.waze.settings.tree.s",
+    "quickPage": "com.waze.settings.tree.e",
+    "leafAction": "com.waze.settings.tree.d.h",
+    "leafPage": "com.waze.settings.tree.d.i",
+    "leafActivity": "com.waze.settings.tree.d.j",
+    "iconRes": "com.waze.settings.tree.a",
+    "iconImage": "com.waze.settings.tree.b",
+    "page": "com.waze.settings.cv",
+    "pageBase2": "com.waze.settings.cu",
+    "pageNav": "com.waze.settings.cd",
+    "navigator": "com.waze.settings.cj",
+    "settingsView": "com.waze.settings.tree.views.WazeSettingsView",
+    "function0": "g.h.a.a",
+    "function1": "g.h.a.l",
+    "closeHandler": "com.waze.search.h"
+  },
+  "methods": {
+    "koinGlobal.get": "a",
+    "koin.createScope": "c",
+    "koin.getScope": "d",
+    "scope.get": "a",
+    "scope.close": "i",
+    "viewModel.load": "k",
+    "viewModel.registry": "o",
+    "viewModel.repository": "e",
+    "viewModel.lockService": "b",
+    "registry.resolve": "c",
+    "node.id": "s",
+    "node.type": "l",
+    "node.title": "t",
+    "node.subtitle": "P",
+    "node.icon": "m",
+    "node.visible": "z",
+    "node.path": "q",
+    "node.analytic": "r",
+    "node.parent": "n",
+    "node.view": "O",
+    "container.children": "i",
+    "container.open": "h",
+    "pageBase.summary": "g",
+    "toggle.handler": "B",
+    "bool.get": "Q",
+    "bool.set": "R",
+    "bool.gate": "S",
+    "choice.handler": "D",
+    "choice.select": "d",
+    "choice.refresh": "e",
+    "option.selected": "g",
+    "optionHolder.handler": "d",
+    "optionHolder.options": "f",
+    "value.get": "b",
+    "value.set": "c",
+    "slider.get": "c",
+    "slider.set": "d",
+    "editText.handler": "d",
+    "editText.kind": "c",
+    "freeText.emphasis": "c",
+    "iconRes.id": "a",
+    "iconImage.drawable": "a",
+    "repository.commit": "H",
+    "page.analytic": "c",
+    "closeHandler.close": "b"
+  },
+  "fields": {
+    "ref.target": "a",
+    "container.closeHandler": "e"
+  },
+  "codes": {
+    "pageSave": 20002,
+    "optionsClose": 20001
+  },
+  "root": "settings_main",
+  "rootAnalytic": "SETTINGS_MAIN_SETTINGS",
+  "voice": {
+    "row": "waze_voice",
+    "scopeId": "teslalinux-voice",
+    "classes": {
+      "screen": "com.waze.settings.k.a.m",
+      "viewModel": "com.waze.settings.k.a.q",
+      "allVoices": "com.waze.ui.ad.t",
+      "option": "com.waze.ui.ad.q",
+      "recordedOption": "com.waze.ui.ad.y",
+      "selectVoice": "com.waze.ui.ad.h",
+      "selectRecorded": "com.waze.ui.ad.l",
+      "repository": "com.waze.sound.b.c",
+      "current": "com.waze.sound.b.b",
+      "asset": "com.waze.copilot.data.af",
+      "names": "com.waze.sound.aq",
+      "streetNamesOption": "com.waze.ui.ad.w",
+      "strings": "com.waze.shared_infra.o.b"
+    },
+    "methods": {
+      "viewModel.load": "o",
+      "viewModel.state": "k",
+      "viewModel.send": "n",
+      "allVoices.selected": "a",
+      "allVoices.recorded": "b",
+      "allVoices.voices": "c",
+      "allVoices.loading": "d",
+      "option.id": "c",
+      "option.name": "d",
+      "option.description": "b",
+      "recordedOption.state": "e",
+      "recordedOption.mine": "f",
+      "strings.get": "a",
+      "text.get": "c",
+      "repository.current": "c",
+      "current.asset": "a",
+      "current.recorded": "b",
+      "asset.id": "f",
+      "names.current": "a",
+      "stateFlow.value": "d"
+    },
+    "fields": {
+      "allVoices.error": "f"
+    },
+    "recordedReady": "IDLE",
+    "strings": {
+      "streetNames": "INCLUDING_STREET_NAMES",
+      "recordedMine": "VOICE_PROMPTS_MY_RECORDING",
+      "recordedShared": "VOICE_PROMPTS_SHARED_WITH_ME"
+    }
+  },
+  "cars": {
+    "row": "cars",
+    "scopeId": "teslalinux-cars",
+    "classes": {
+      "screen": "com.waze.settings.a.a.b.f",
+      "viewModel": "com.waze.settings.a.a.b.j",
+      "state": "com.waze.ui.f.m",
+      "car": "com.waze.ui.f.a",
+      "loadFailed": "com.waze.ui.f.y",
+      "selectFailed": "com.waze.ui.f.z",
+      "strings": "com.waze.shared_infra.o.b"
+    },
+    "methods": {
+      "viewModel.state": "d",
+      "viewModel.select": "i",
+      "viewModel.dismissError": "f",
+      "stateFlow.value": "d",
+      "state.error": "a",
+      "state.cars": "c",
+      "state.loading": "e",
+      "car.id": "a",
+      "car.name": "b",
+      "car.picture": "c",
+      "car.selected": "d",
+      "strings.get": "a",
+      "text.get": "c",
+      "text.byKey": "b"
+    },
+    "strings": {
+      "loadFailed": "COPILOT_CARS_SETTINGS_LOADING_CARS_ERROR_MESSAGE",
+      "selectFailed": "COPILOT_CARS_SETTINGS_SELECTING_CAR_ERROR_MESSAGE"
+    }
+  },
+  "recents": {
+    "row": "recent_destinations",
+    "historyType": 8,
+    "classes": {
+      "koinRoot": "d.c.d.a",
+      "addressItems": "com.waze.navigate.AddressItemsNativeManager",
+      "places": "com.waze.places.PlacesNativeManager",
+      "item": "com.waze.place.data.AddressItem",
+      "callback": "g.h.a.l",
+      "unit": "g.ab",
+      "strings": "com.waze.shared_infra.o.b"
+    },
+    "methods": {
+      "koinRoot.get": "B",
+      "addressItems.all": "b",
+      "places.erase": "h",
+      "item.id": "getId",
+      "item.title": "getTitle",
+      "item.address": "getAddress",
+      "item.category": "getCategory",
+      "item.type": "getType",
+      "strings.get": "a",
+      "text.get": "c"
+    },
+    "fields": {
+      "unit.instance": "a"
+    },
+    "strings": {
+      "empty": "AAOS_PRIVACY_SETTINGS_RECENT_DESTINATION_EMPTY_MESSAGE",
+      "remove": "REMOVE_DESTINATION_REMOVE",
+      "cancel": "REMOVE_DESTINATION_CANCEL",
+      "removeTitle": "REMOVE_DESTINATION_TITLE",
+      "removeMessage": "REMOVE_DESTINATION_MESSAGE"
+    }
+  },
+  "clearEvents": {
+    "row": "clear_calendars",
+    "taskCase": 4,
+    "classes": {
+      "nativeManager": "com.waze.NativeManager",
+      "task": "com.waze.gv",
+      "strings": "com.waze.shared_infra.o.b"
+    },
+    "methods": {
+      "nativeManager.get": "g",
+      "nativeManager.run": "aP",
+      "strings.get": "a",
+      "text.get": "c"
+    },
+    "strings": {
+      "title": "CALENDAR_SETTINGS_CLEAR",
+      "message": "ARE_YOU_SURE_Q",
+      "confirm": "CALENDAR_SETTINGS_CLEAR_CONFIRM",
+      "cancel": "CANCEL"
+    }
+  },
+  "links": {
+    "classes": {
+      "configManager": "com.waze.ConfigManager",
+      "configValues": "com.waze.config.ConfigValues",
+      "strings": "com.waze.shared_infra.o.b"
+    },
+    "methods": {
+      "configManager.get": "c",
+      "configManager.read": "e",
+      "strings.get": "a",
+      "text.get": "c"
+    },
+    "rows": {
+      "settings_main.account.privacy.terms_of_use": {
+        "config": "CONFIG_VALUE_GDPR_PRIVACY_SETTINGS_TERMS_OF_USE_URL",
+        "title": "BROWER_TERMS_OF_USE_TITLE"
+      },
+      "settings_main.account.privacy.privacy_policy": {
+        "config": "CONFIG_VALUE_GDPR_PRIVACY_SETTINGS_PRIVACY_POLICY_URL",
+        "title": "BROWSER_PRIVACY_POLICY_TITLE"
+      },
+      "settings_main.about": {
+        "config": "CONFIG_VALUE_HELP_ABOUT_AND_NOTICES_URL",
+        "version": "client_version",
+        "title": "ABOUT_AND_NOTICES"
+      },
+      "settings_main.spread_the_word.keep_in_touch.share_waze": {
+        "config": "CONFIG_VALUE_FORCE_UPGRADE_PLAY_STORE_URL_ANDROID"
+      },
+      "settings_main.spread_the_word.share_waze": {
+        "message": "SHARE_WAZE_MESSAGE_BODY",
+        "title": "SHARE_WAZE_MESSAGE_SUBJECT"
+      }
+    }
+  },
+  "passes": {
+    "row": "subscriptions",
+    "classes": {
+      "configManager": "com.waze.ConfigManager",
+      "configValues": "com.waze.config.ConfigValues",
+      "nativeManager": "com.waze.NativeManager",
+      "pass": "com.waze.bv",
+      "koinRoot": "d.c.d.a",
+      "driveTo": "com.waze.navigate.DriveToNativeManager",
+      "strings": "com.waze.shared_infra.o.b"
+    },
+    "methods": {
+      "configManager.get": "c",
+      "configManager.read": "e",
+      "configManager.write": "t",
+      "nativeManager.get": "g",
+      "nativeManager.passes": "bE",
+      "koinRoot.get": "B",
+      "driveTo.reroute": "q",
+      "strings.get": "a",
+      "text.get": "c"
+    },
+    "fields": {
+      "pass.id": "a",
+      "pass.name": "b",
+      "configValues.owned": "CONFIG_VALUE_ROUTING_ACTIVE_HOV_SUBSCRIPTIONS",
+      "configValues.area": "CONFIG_VALUE_ROUTING_AVAILABLE_HOV_SUBSCRIPTIONS",
+      "nativeManager.ready": "j"
+    },
+    "passIcon": 2131232566,
+    "strings": {
+      "ownedTitle": "HOV_PERMITS_ACTIVE_PERMITS_TITLE",
+      "ownedNone": "HOV_PERMITS_PLACEHOLDER_ACTIVE",
+      "areaTitle": "HOV_PERMITS_AREA_PERMITS_TITLE",
+      "areaNone": "HOV_PERMITS_PLACEHOLDER_AVAILABLE",
+      "allTitle": "HOV_PERMITS_SEARCH_TITLE",
+      "searchHint": "HOV_PERMITS_SEARCH_HINT",
+      "removeTitle": "HOV_PERMITS_REMOVE_Q_TITLE_PS",
+      "removeMessage": "HOV_PERMITS_REMOVE_Q_BODY_PS",
+      "removeYes": "HOV_PERMITS_REMOVE_Q_YES",
+      "removeNo": "HOV_PERMITS_REMOVE_Q_NO"
+    }
+  },
+  "login": {
+    "rows": {
+      "account_and_login_guest": "login",
+      "logout": "switch"
+    },
+    "classes": {
+      "controller": "com.waze.uid.b.aa",
+      "controllerBase": "com.waze.uid.b.m",
+      "modelFactory": "com.waze.uid.r",
+      "flowType": "com.waze.uid.FlowType",
+      "flowContext": "com.waze.uid.FlowContext",
+      "controllerState": "com.waze.uid.b.i",
+      "uiState": "com.waze.uid.c.bc",
+      "status": "com.waze.uid.p",
+      "stateFlow": "kotlinx.coroutines.b.cd",
+      "eventEmail": "com.waze.uid.state_impl.username_login.q",
+      "eventCode": "com.waze.uid.state_impl.email.b",
+      "eventResend": "com.waze.uid.state_impl.email.v",
+      "eventBack": "com.waze.uid.b.c",
+      "eventCancel": "com.waze.uid.b.a",
+      "outError": "com.waze.uid.b.d",
+      "outToast": "com.waze.uid.b.u",
+      "outNote": "com.waze.uid.c.bb",
+      "error": "com.waze.sharedui.b",
+      "services": "com.waze.uid.d.q",
+      "hubManager": "com.waze.app_nav.hub.ae",
+      "launcher": "com.waze.app_nav.hub.j",
+      "launcherEntry": "com.waze.app_nav.hub.i",
+      "myWaze": "com.waze.mywaze.MyWazeNativeManager",
+      "profiles": "com.waze.sharedui.profile.e",
+      "nativeManager": "com.waze.NativeManager",
+      "strings": "com.waze.shared_infra.o.b"
+    },
+    "methods": {
+      "controller.instance": "y",
+      "controller.start": "C",
+      "controller.send": "o",
+      "controllerBase.state": "a",
+      "controllerBase.nextEvent": "v",
+      "controllerBase.model": "b",
+      "modelFactory.make": "b",
+      "controllerState.serial": "a",
+      "controllerState.loader": "b",
+      "controllerState.ui": "d",
+      "uiState.screen": "d",
+      "uiState.dialog": "c",
+      "status.running": "b",
+      "status.exit": "a",
+      "stateFlow.value": "d",
+      "outError.error": "a",
+      "outToast.text": "b",
+      "outNote.text": "a",
+      "services.get": "b",
+      "install.hubManager": "c",
+      "launcher.add": "c",
+      "launcher.entries": "b",
+      "launcher.remove": "d",
+      "launcherEntry.name": "c",
+      "launcherEntry.id": "e",
+      "consent.pending": "j",
+      "consent.given": "i",
+      "myWaze.get": "c",
+      "myWaze.isGuest": "a",
+      "profiles.current": "d",
+      "nativeManager.get": "g",
+      "nativeManager.logout": "K",
+      "strings.get": "a",
+      "provider.text": "c"
+    },
+    "fields": {
+      "controller.status": "b",
+      "controllerBase.current": "e",
+      "services.install": "e",
+      "services.privacyConsent": "f",
+      "services.childConsent": "h",
+      "hubManager.launcher": "b"
+    },
+    "loginActivityEntry": "EventsController",
+    "dialogAccountNotFound": "AccountNotFoundDialog",
+    "phoneOnlyStates": ["PrivacyConsent", "ND4CConsent", "GoogleAuthState"],
+    "strings": {
+      "error": "UHHOHE",
+      "networkError": "NETWORK_CONNECTION_PROBLEMS__PLEASE_TRY_AGAIN_LATER_",
+      "wrongEmail": "UID_LOGIN_WRONG_EMAIL_FORMAT",
+      "codeTitle": "VERIFY_EMAIL_LOGIN_INBOX_TITLE",
+      "codeMessage": "VERIFY_EMAIL_LOGIN_INBOX_SUBTITLE_PS",
+      "codeResend": "VERIFY_EMAIL_INBOX_RESEND",
+      "codeErrorTitle": "VERIFY_EMAIL_ERROR_TITLE",
+      "codeErrorMessage": "VERIFY_EMAIL_ERROR_SUBTITLE",
+      "codeErrorResend": "VERIFY_EMAIL_ERROR_RETRY",
+      "notFoundTitle": "LOGIN_NO_ACCOUNT_FOUND_TITLE",
+      "notFoundDialogTitle": "LOGIN_NO_ACCOUNT_FOUND_DIALOG_TITLE",
+      "notFoundRetry": "LOGIN_NO_ACCOUNT_FOUND_DIALOG_ACTION_RETRY",
+      "loading": "VERIFY_EMAIL_LOADER",
+      "logOut": "LOG_OUT",
+      "logOutConfirm": "CONFIRM_LOG_OUT_TEXT"
+    }
+  }
+}

@@ -26,6 +26,7 @@ on:
       - "services/display/**"
       - "services/carkey/**"
       - "tools/appupdate/**"
+      - "tools/apps/waze-settings/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
     inputs:
@@ -100,7 +101,7 @@ jobs:
           path: |
             /github/home/build
             /opt/teslalinux
-          key: dist-prefix-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/build-dist.sh', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*', 'tools/atl-vm/patches/atl-waze/bootcp/**', 'services/display/**', 'services/carkey/**', 'tools/appupdate/**') }}
+          key: dist-prefix-${{ hashFiles('tools/debvm/versions.env', 'tools/debvm/build-dist.sh', 'tools/debvm/patches/**', 'tools/atl-vm/patches/bionic_translation-*', 'tools/atl-vm/patches/atl-waze/bootcp/**', 'services/display/**', 'services/carkey/**', 'tools/appupdate/**', 'tools/apps/waze-settings/**') }}
           restore-keys: |
             dist-prefix-
 

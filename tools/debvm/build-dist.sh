@@ -49,6 +49,7 @@ if [[ -n "${TL_REPO:-}" ]]; then
   TLPLAY_SRC="$TL_REPO/tools/appupdate"
   CARKEY_SRC="$TL_REPO/services/carkey"
   MCPSDK_SRC="$TL_REPO/tools/mcpsdk"
+  APPSETTINGS_SRC="$TL_REPO/tools/apps/waze-settings"
 else
   # the VM: the copies vm-deb.sh pushes (provision, push-patches, push-tacomp)
   VERSIONS_ENV="${VERSIONS_ENV:-$HOME/versions.env}"
@@ -60,6 +61,7 @@ else
   TLPLAY_SRC="$HOME/appupdate"
   CARKEY_SRC="$HOME/carkey"
   MCPSDK_SRC="$HOME/mcpsdk"
+  APPSETTINGS_SRC="$HOME/waze-settings"
 fi
 # shellcheck source=versions.env
 . "$VERSIONS_ENV"
@@ -376,7 +378,22 @@ step_atl() {
   BUILDTYPE=debugoptimized meson_build "$d" "$PREFIX" -Dr8_jar="$R8" \
     -Dasm_jar_path=/usr/share/java/asm.jar -Dasm_tree_jar_path=/usr/share/java/asm-tree.jar \
     -Dgetopt_jar_path=/usr/share/java/gnu-getopt.jar
+  # its classes for the appsettings step, kept with the stamps: CI restores those without ~/atl-src
+  install -m 0644 "$d/builddir/src/api-impl/hax.jar" "$B/atl-classes.jar"
   rm -f "$HOME"/.cache/art/*/*api-impl* 2>/dev/null || true
+}
+
+# --- the Waze settings adapter (tools/apps/waze-settings): ATL's car-app host serves the app's whole
+# settings tree through it (ATL_APP_SETTINGS_PROVIDER/_PATH, set by teslalinux-atl). Compiled against
+# the api-impl classes the atl step built (and kept), so it is built after it, into lib/java/dex/teslalinux.
+step_appsettings() {
+  atl_env
+  fetch_r8
+  local hax="$B/atl-classes.jar"
+  [[ -f "$hax" ]] || die "no ATL class jar at $hax (the atl step keeps it there)"
+  install -d "$PREFIX/lib/java/dex/teslalinux"
+  bash "$APPSETTINGS_SRC/build.sh" --atl-classes "$hax" --core "$PREFIX/lib/java/core-all_classes.jar" \
+    --r8 "$R8" --out "$PREFIX/lib/java/dex/teslalinux/waze-settings.jar"
 }
 
 # --- tacomp and its private wlroots 0.20 stack ---
@@ -513,7 +530,7 @@ step_mcpsdk() {
   python3 "$MCPSDK_SRC/vendor.py" "$PREFIX/lib/python" --lock "$MCPSDK_SRC/wheels.lock" --cache "$B/mcpsdk-wheels"
 }
 
-ALL=(vixl wolfssl bionic art libcored8 coreoj wolfjsse boringssl conscrypt opensles atl wayland wayland-protocols libdrm pixman xkbcommon wlroots tacomp mesa tlplay carkey cloudflared mcpsdk)
+ALL=(vixl wolfssl bionic art libcored8 coreoj wolfjsse boringssl conscrypt opensles atl appsettings wayland wayland-protocols libdrm pixman xkbcommon wlroots tacomp mesa tlplay carkey cloudflared mcpsdk)
 pins_of() { # what a step's stamp records: its pins plus the hash of the patches it applies
   case "$1" in
     vixl) echo "$VIXL_URL $VIXL_MESON_PATCH_SHA256" ;;
@@ -534,6 +551,8 @@ pins_of() { # what a step's stamp records: its pins plus the hash of the patches
     # BoringSSL's and ART's too: libjavacrypto links the one, compiles against the other's headers
     conscrypt) echo "$CONSCRYPT_COMMIT $BORINGSSL_COMMIT $ART_COMMIT $LIBCORE_COMMIT $CONSCRYPT_SYSTEM_CACERTS $(printf '%s' "$CONSCRYPT_ANNOTATIONS" | sha256sum | cut -c1-16) $(sha256sum "$DEBVM_PATCHES"/conscrypt-* 2>/dev/null | sha256sum | cut -c1-16)" ;;
     opensles) echo "$OPENSLES_COMMIT" ;;
+    # ATL's pins (its classes are compiled against) and the adapter's sources
+    appsettings) echo "$ATL_REPO $ATL_COMMIT $R8_VERSION $(find "$APPSETTINGS_SRC/src" "$APPSETTINGS_SRC/build.sh" -type f 2>/dev/null | sort | xargs cat 2>/dev/null | sha256sum | cut -c1-16)" ;;
     atl) echo "$ATL_REPO $ATL_COMMIT $R8_VERSION $ART_COMMIT $BIONIC_COMMIT $OPENSLES_COMMIT $WOLFSSL_TAG" ;;
     wayland) echo "$WAYLAND_TAG" ;;
     wayland-protocols) echo "$WAYLAND_PROTOCOLS_TAG" ;;
@@ -609,7 +628,7 @@ case "${1:-all}" in
         done
       }
       half_jobs=$(( (JOBS + 1) / 2 ))
-      ( JOBS=$half_jobs run_track vixl wolfssl bionic opensles boringssl art libcored8 coreoj wolfjsse conscrypt atl ) &
+      ( JOBS=$half_jobs run_track vixl wolfssl bionic opensles boringssl art libcored8 coreoj wolfjsse conscrypt atl appsettings ) &
       p_atl=$!
       ( JOBS=$half_jobs run_track wayland wayland-protocols libdrm pixman xkbcommon wlroots tacomp mesa ) &
       p_disp=$!

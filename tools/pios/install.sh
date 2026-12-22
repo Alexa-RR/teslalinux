@@ -859,6 +859,10 @@ step_files() {
   install -m 0755 "$P/tools/appstyle/mapskin.py" "$LIB/appstyle/"
   install -m 0755 "$P/tools/apps/install-app.sh" "$P/tools/apps/apk-info.py" "$P/tools/apps/waze-map-pacing.py" "$P/tools/apps/waze-speedometer.py" "$LIB/apps/"
   install -m 0644 "$P/tools/apps/apk_verify.py" "$LIB/apps/"
+  # the Waze settings adapter's name maps, one per checked app version (its jar is in the dist)
+  rm -rf "$LIB/apps/waze-settings"
+  install -d -m 0755 "$LIB/apps/waze-settings/maps"
+  install -m 0644 "$P"/tools/apps/waze-settings/maps/*.json "$LIB/apps/waze-settings/maps/"
   install -m 0644 "$P/host/local/check.py" "$P/services/display/test/ws-client.py" "$LIB/check/"
   put_str /etc/sudoers.d/teslalinux 0440 'tesla ALL=(root) NOPASSWD: /usr/local/bin/teslalinux-apply-display, /usr/local/bin/teslalinux-restart-app, /usr/local/bin/teslalinux-set-locale, /usr/local/bin/teslalinux-set-keyboard, /usr/local/bin/teslalinux-set-app-interface, /usr/local/bin/teslalinux-network, /usr/local/bin/teslalinux-system-update, /usr/local/bin/teslalinux-set-gpu-speed, /usr/local/bin/teslalinux-set-grok, /usr/local/bin/teslalinux-logs, /usr/local/bin/teslalinux-set-diagnostics\n'
   if [[ $PUT_CHANGED == 1 ]]; then visudo -cq -f /etc/sudoers.d/teslalinux || die "sudoers check failed for /etc/sudoers.d/teslalinux"; fi

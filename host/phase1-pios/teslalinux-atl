@@ -199,6 +199,18 @@ if [[ "${TESLALINUX_APP_INTERFACE:-phone}" == car ]]; then
     echo "teslalinux-atl: the car page's speedometer is not available for this app version; it draws its own" >&2
     if [[ -r "$SPEEDO_TOOL" && -f "$DATA_DIR/teslalinux-speedometer.json" ]]; then python3 -I "$SPEEDO_TOOL" restore "$DATA_DIR" >&2 || true; fi
   fi
+  # all of Waze's own settings, and its email login, on the car page (Settings > Waze settings): the
+  # car-app host serves the app's settings tree through the adapter (tools/apps/waze-settings), a dex
+  # jar in the dist that ATL loads in a class loader of its own under the app's, so the app's compiled
+  # code does not depend on it. The adapter finds Waze's obfuscated classes from the name map for this
+  # app version; without one it reports the version unsupported and the car page says so.
+  SETTINGS_JAR="$ATL_PREFIX/lib/java/dex/teslalinux/waze-settings.jar"
+  SETTINGS_MAP="${TESLALINUX_APP_SETTINGS_MAPS:-/usr/local/lib/teslalinux/apps/waze-settings/maps}/${VC:-unknown}.json"
+  unset ATL_APP_SETTINGS_PROVIDER ATL_APP_SETTINGS_PATH ATL_APP_SETTINGS_MAP
+  if [[ -r "$SETTINGS_JAR" ]]; then
+    export ATL_APP_SETTINGS_PROVIDER=org.teslalinux.waze.WazeSettings ATL_APP_SETTINGS_PATH="$SETTINGS_JAR"
+    [[ -r "$SETTINGS_MAP" ]] && export ATL_APP_SETTINGS_MAP="$SETTINGS_MAP"
+  fi
   # the car map's colours chosen on the settings page (teslalinux-set-app-interface map ...):
   # "graphite" has ATL serve the app its map palette recoloured, in memory, from a file overlay
   # manifest that lists the app versions and original files it was checked against (ATL applies it
