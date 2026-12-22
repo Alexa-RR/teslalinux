@@ -15,6 +15,14 @@ version's.
 
 ## [Unreleased]
 
+### Waze stays signed in
+
+*Turning the car off no longer signs Waze out.*
+
+- When the car cut the power soon after Waze saved something, Waze could come back signed out and
+  without some of its settings. What it saves is now safely stored at once. If your Waze is signed
+  out now, sign in once more after this update.
+
 ### Platform
 
 *Grok's MCP endpoint runs on the official MCP Python SDK, and loads only when Grok is turned on.*
@@ -29,6 +37,10 @@ version's.
 - `tools/cardrive` drives the car display for tests from the device: a command line and an MCP
   server that read the app's screen (ATL's new inspector, `ATL_INSPECT_PORT`) and the car template,
   tap by text, type, scroll and take screenshots.
+- ATL at c2b99119: `SharedPreferences` and AndroidKeyStore files are synced to the disk before the old
+  copy goes. The sync was missing, so a power cut within about 30 s of a save left empty files.
+  `SharedPreferencesImpl` and `QueuedWork` are AOSP's: `apply()` writes on a thread of its own, and
+  change listeners are called. `tools/debian/atl-tests/prefs` checks it with a simulated power cut.
 
 ## [1.0.1] - 2026-12-20
 
