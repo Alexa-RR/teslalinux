@@ -104,6 +104,11 @@ jobs:
           restore-keys: |
             dist-prefix-
 
+      # A cache of the default branch may hold what newer versions add to the prefix and this one does
+      # not build (the packing takes the whole prefix): drop it.
+      - name: Drop newer versions' parts from the restored prefix
+        run: rm -rf /opt/teslalinux/lib/python /opt/teslalinux/lib/java/dex/teslalinux
+
       # Check whether the restored prefix already satisfies every build-dist.sh step.
       # When all steps are up to date (e.g. a release tag whose pins/services match main),
       # skip restoring/saving the multi-GB sources+ccache cache (~60 s) and skip build-dist.sh.

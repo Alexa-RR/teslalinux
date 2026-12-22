@@ -15,6 +15,25 @@ version's.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-22
+
+Waze stays signed in when the car turns off.
+
+### Waze stays signed in
+
+*Turning the car off no longer signs Waze out.*
+
+- When the car cut the power soon after Waze saved something, Waze could come back signed out and
+  without some of its settings. What it saves is now safely stored at once. If your Waze is signed
+  out now, sign in once more after this update.
+
+### Platform
+
+- ATL at 1f7247bf: `SharedPreferences` and AndroidKeyStore files are synced to the disk before the old
+  copy goes. The sync was missing, so a power cut within about 30 s of a save left empty files.
+  `SharedPreferencesImpl` and `QueuedWork` are AOSP's: `apply()` writes on a thread of its own, and
+  change listeners are called. `tools/debian/atl-tests/prefs` checks it with a simulated power cut.
+
 ## [1.0.1] - 2026-12-20
 
 Waze keeps its voice directions when the connection drops as it starts.
@@ -1715,7 +1734,8 @@ Wi-Fi and LTE, Audio, GPS, Language and region, Keyboard and App updates.
   and versionCode, keeps the previous version), `tools/appupdate/` (`tlplay`, `teslalinux-appupdate`).
 - The Alpine image (`tools/image/`, `docs/ALPINE-IMAGE.md`), a second, experimental target.
 
-[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.6...v1.0.0
 [0.9.6]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.5...v0.9.6
