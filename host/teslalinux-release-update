@@ -58,6 +58,13 @@ HEALTH_TIMEOUT = int(E("RELEASE_UPDATE_HEALTH_TIMEOUT", "1500"))
 HEALTH_MAX_RESTARTS = int(E("RELEASE_UPDATE_HEALTH_MAX_RESTARTS", "3"))
 HEALTH_MAX_BOOTS = int(E("RELEASE_UPDATE_HEALTH_MAX_BOOTS", "3"))
 HEALTH_POLL = float(E("RELEASE_UPDATE_HEALTH_POLL", "1"))
+# a start counts against the new release (HEALTH_MAX_BOOTS) once it had this long without passing the
+# check; shorter ones are the car cutting the power, and only HEALTH_MAX_SHORT_BOOTS of them in a row
+# (a release that restarts the device by itself) say something is wrong
+HEALTH_FAIR_BOOT = int(E("RELEASE_UPDATE_HEALTH_FAIR_BOOT", "180"))
+HEALTH_MAX_SHORT_BOOTS = int(E("RELEASE_UPDATE_HEALTH_MAX_SHORT_BOOTS", "12"))
+# starts that may try to finish an install a power cut ended
+INSTALL_TRIES = int(E("RELEASE_UPDATE_INSTALL_TRIES", "4"))
 FLAGS = ("check", "download", "metered", "install-now", "go-back")
 # kinds of a refused release a forced check tries again (a health failure and going back by hand stay)
 RETRY_KINDS = ("verify", "install")
@@ -376,8 +383,16 @@ def prepare(st, now):
     return True
 
 
+def install_cut_short(st):
+    """Whether the pending release's install began and never came to an end (a power cut): the device may
+    run some of its files, so it is finished before anything else, whatever the settings say."""
+    li, p = st.get("lastInstall") or {}, st.get("pending") or {}
+    return bool(p.get("tag") and li.get("tag") == p["tag"] and "tries" in li and li.get("result") is None)
+
+
 def install(st, how, now, booting=False):
-    """The pending release with its own install.sh; hot-switches userland services in place when no
+    """The pending release with its own install.sh (again when a power cut ended that install: its steps
+    done are skipped, what it replaced is still the release before); hot-switches userland services in place when no
     boot/package/network change requires a reboot, otherwise restarts the device."""
     pend = st["pending"]
     d = _p("pending", pend["tag"])
@@ -387,18 +402,26 @@ def install(st, how, now, booting=False):
             raise gh.ReleaseError("verify", "the release's file sizes are not known")
         gh.verify_release(d, rel)  # again: nothing on disk changed since the download
     except gh.ReleaseError as e:
+        half_way = install_cut_short(st) and (sysm.installed() or {}).get("release") == pend["tag"]
         shutil.rmtree(_p("pending"), ignore_errors=True)
         st["pending"] = None
         event(st, "verify-failed", "%s refused before the install: %s" % (pend["tag"], e), notice=True, now=now)
+        if half_way:
+            go_back(st, "its install was cut short and its files are damaged", "install", now)
         return False
     busy = sysm.other_update_busy()
     if busy:
         event(st, "waiting-busy", "%s is ready; it installs after %s" % (pend["tag"], busy), now=now)
         return False
     inst = sysm.installed() or {}
+    again = install_cut_short(st)
+    if again:
+        st["lastInstall"]["tries"] = int(st["lastInstall"].get("tries") or 1) + 1
+        inst = {"release": st["lastInstall"].get("from"), "dist": st["lastInstall"].get("fromDist")}
+    else:
+        st["lastInstall"] = {"tag": pend["tag"], "from": inst.get("release"), "fromDist": inst.get("dist"), "how": how,
+                             "setsBefore": sysm.backup_sets(), "at": now, "result": None, "tries": 1}
     from_dist = inst.get("dist")
-    st["lastInstall"] = {"tag": pend["tag"], "from": inst.get("release"), "fromDist": from_dist, "how": how,
-                         "setsBefore": sysm.backup_sets(), "at": now, "result": None}
     st["phase"] = "installing"
     event(st, "installing", "installing %s (%s)" % (pend["tag"], how), now=now)
     save_state(st)
@@ -409,6 +432,7 @@ def install(st, how, now, booting=False):
     sysm.systemctl("stop", sysm.APP_UNIT, log=log)
     rc = sysm.run(["bash", os.path.join(d, gh.INSTALLER), "install", "--dist", os.path.join(d, pend["tarball"]),
                    "--yes", "--no-reboot"], log, timeout=INSTALL_TIMEOUT)
+    os.sync()  # all of it on the disk before the state says so: the car cuts the power at any moment
     now = int(time.time())
     after = sysm.installed() or {}
     if rc != 0 or after.get("release") != pend["tag"]:
@@ -424,10 +448,14 @@ def install(st, how, now, booting=False):
               notice=True, now=now)
         reboot(st, "back to the previous release")
         return False
-    can_hs = sysm.can_hotswitch(os.path.join(d, gh.MANIFEST))
+    # (a run that finished another's work does not know what that one changed: a restart)
+    can_hs = not again and sysm.can_hotswitch(os.path.join(d, gh.MANIFEST))
     st["pending"] = None
+    st["lastInstall"]["result"] = "health"
+    st["health"] = {"tag": pend["tag"], "from": inst.get("release"), "bootId": sysm.boot_id(), "windowUp": sysm.uptime(),
+                    "boots": 0, "shortBoots": 0, "hotswitch": can_hs}
+    save_state(st)  # before the release's files go: a power cut here still leaves the health check to do
     shutil.rmtree(_p("pending"), ignore_errors=True)
-    st["health"] = {"tag": pend["tag"], "from": inst.get("release"), "windowStart": now, "boots": 0, "hotswitch": can_hs}
     if can_hs:
         st["phase"] = "health"
         save_state(st)
@@ -455,12 +483,13 @@ def previous_of(st):
     return sysm.previous()
 
 
-def health_verdict(down, frame, elapsed, restarts, boots):
-    """"ok", "wait" or "fail: why" for the first start after an install."""
+def health_verdict(down, frame, elapsed, restarts, boots, short_boots=0):
+    """"ok", "wait" or "fail: why" for the first start after an install. boots: the earlier starts that
+    had HEALTH_FAIR_BOOT seconds and did not pass; short_boots: those that had less."""
     if not down and frame:
         return "ok"
-    if boots > HEALTH_MAX_BOOTS:
-        return "fail: the device restarted %d times before the new release was up" % (boots - 1)
+    if boots >= HEALTH_MAX_BOOTS or short_boots >= HEALTH_MAX_SHORT_BOOTS:
+        return "fail: the device restarted %d times before the new release was up" % (boots + short_boots)
     if restarts >= HEALTH_MAX_RESTARTS:
         return "fail: Waze stopped %d times without drawing its first picture" % restarts
     if elapsed >= HEALTH_TIMEOUT:
@@ -474,24 +503,33 @@ def go_back(st, reason, kind, now):
     """Back to the previous release (the dist the latest install replaced, with its files): after a
     failed health check (kind "health") or by hand ("went-back"). The release left is not installed
     again automatically. Then a restart."""
-    cur = sysm.installed() or {}
-    prev = previous_of(st)
     li = st.get("lastInstall") or {}
-    st["health"] = None
-    if not prev:
-        event(st, "rollback-impossible", "cannot go back from %s: no previous release is kept (%s)" % (sysm.label(cur), reason),
-              notice=True, now=now)
-        return False
+    under_way = (st.get("health") or {}).get("goBack")
+    if under_way:  # a power cut ended it half-way: the same again
+        cur, prev, sets, reason, kind = (under_way[k] for k in ("cur", "prev", "sets", "reason", "kind"))
+    else:
+        cur = sysm.installed() or {}
+        prev = previous_of(st)
+        if not prev:
+            st["health"] = None
+            event(st, "rollback-impossible", "cannot go back from %s: no previous release is kept (%s)" % (sysm.label(cur), reason),
+                  notice=True, now=now)
+            return False
+        sets = li.get("setsBefore") if li.get("tag") == cur.get("release") else sysm.backup_sets()[:-1]
+        # what is being done, in the health record: its unit finishes it at the next start (cmd_health)
+        st["health"] = {"tag": cur.get("release"), "goBack": {"cur": cur, "prev": prev, "sets": sets, "reason": reason, "kind": kind}}
     st["phase"] = "rolling-back"
     save_state(st)
     sysm.systemctl("stop", sysm.APP_UNIT, log=log)
-    ok = sysm.roll_back_to(prev["dist"], li.get("setsBefore") if li.get("tag") == cur.get("release") else sysm.backup_sets()[:-1], log)
+    ok = sysm.roll_back_to(prev["dist"], sets, log)
+    os.sync()
+    st["health"] = None
     now = int(time.time())
     st["phase"] = "idle"
     if cur.get("release"):
         st["bad"][cur["release"]] = {"at": now, "kind": kind, "reason": reason}
     if li.get("tag") == cur.get("release"):
-        li["result"] = "rolled-back" if kind == "health" else "went-back"
+        li["result"] = {"health": "rolled-back", "install": "install-failed"}.get(kind, "went-back")
     if not ok:
         event(st, "rollback-failed", "going back from %s to %s failed (%s): see /var/log/teslalinux/release-update.log"
               % (sysm.label(cur), sysm.label(prev), reason), notice=True, now=now)
@@ -500,6 +538,9 @@ def go_back(st, reason, kind, now):
     if kind == "health":
         event(st, "rolled-back", "%s did not start correctly (%s); back to %s. %s is not installed again automatically."
               % (sysm.label(cur), reason, sysm.label(prev), sysm.label(cur)), notice=True, now=now)
+    elif kind == "install":
+        event(st, "install-failed", "%s did not install (%s); back to %s" % (sysm.label(cur), reason, sysm.label(prev)),
+              notice=True, now=now)
     else:
         event(st, "went-back", "back to %s by hand; %s is not installed again automatically" % (sysm.label(prev), sysm.label(cur)),
               notice=True, now=now)
@@ -509,27 +550,45 @@ def go_back(st, reason, kind, now):
 
 def watch_health(st):
     h = st["health"]
-    start = max(int(h.get("windowStart") or 0), int(sysm.boot_time()) - 5)
-    h["windowStart"], h["boots"] = start, int(h.get("boots") or 0) + 1
+    if h.get("goBack"):
+        log("health: finishing the way back to the previous release, which was cut short")
+        go_back(st, h["goBack"]["reason"], h["goBack"]["kind"], int(time.time()))
+        save_state(st)
+        return False
+    # counted in the device's own running time, from the switch or from this boot: never by the wall
+    # clock, which the network time moves by hours on a board without a battery clock
+    if not h.get("bootId") or h["bootId"] != sysm.boot_id():
+        h["bootId"], h["windowUp"] = sysm.boot_id(), 0
+    start = float(h.get("windowUp") or 0)
+    began = start or sysm.uptime()
     st["phase"] = "health"
+    # this start, until it had its time or passed
+    h["boots"], h["shortBoots"] = int(h.get("boots") or 0), int(h.get("shortBoots") or 0) + 1
+    earlier, earlier_short, fair = h["boots"], h["shortBoots"] - 1, False
     save_state(st)
     r0 = sysm.app_restarts()
     log("health: waiting up to %d s for the services and the app's first picture (%s)" % (HEALTH_TIMEOUT, h["tag"]))
     while True:
+        up = sysm.uptime()
+        v = health_verdict(sysm.units_down(), sysm.app_first_frame(start), up - began, sysm.app_restarts() - r0,
+                           earlier, earlier_short)
         now = time.time()
-        v = health_verdict(sysm.units_down(), sysm.app_first_frame(start), now - start, sysm.app_restarts() - r0, h["boots"])
         if v == "ok":
             st["health"], st["phase"] = None, "idle"
             if (st.get("lastInstall") or {}).get("tag") == h["tag"]:
                 st["lastInstall"]["result"] = "installed"
             event(st, "installed", "Teslalinux %s is running (was %s); up %d s after the restart"
-                  % (h["tag"], h.get("from") or "?", now - start), notice=True, now=now)
+                  % (h["tag"], h.get("from") or "?", up - start), notice=True, now=now)
             save_state(st)
             return True
         if v.startswith("fail"):
             go_back(st, v[len("fail: "):], "health", int(now))
             save_state(st)
             return False
+        if not fair and up - began >= HEALTH_FAIR_BOOT:
+            fair = True
+            h["boots"], h["shortBoots"] = h["boots"] + 1, 0
+            save_state(st)
         time.sleep(HEALTH_POLL)
 
 
@@ -555,6 +614,25 @@ def cycle(st, flags, settings, now, booting=False):
         go_back(st, "asked for on the settings page", "went-back", now)
         return st
     inst_tag = (st["installed"] or {}).get("release")
+    if install_cut_short(st):
+        li = st["lastInstall"]
+        if not booting:  # at the next start, before the app: not under a running one
+            event(st, "install-cut-short", "the install of %s was cut short; it is finished at the next start" % li["tag"], now=now)
+            return st
+        if int(li.get("tries") or 1) < INSTALL_TRIES:
+            log("the install of %s was cut short: finishing it" % li["tag"])
+            install(st, li.get("how") or "at the start of the device", now, booting=True)
+            return st
+        why = "its install was cut short %d times" % int(li["tries"])
+        st["pending"], li["result"] = None, "install-failed"
+        save_state(st)
+        shutil.rmtree(_p("pending"), ignore_errors=True)
+        if inst_tag == li["tag"]:
+            go_back(st, why, "install", now)
+        else:
+            st["bad"][li["tag"]] = {"at": now, "kind": "install", "reason": why}
+            event(st, "install-failed", "%s did not install (%s); still %s" % (li["tag"], why, inst_tag), notice=True, now=now)
+        return st
     if st.get("pending") and not gh.newer(st["pending"]["tag"], inst_tag):
         st["pending"] = None  # installed some other way meanwhile
         shutil.rmtree(_p("pending"), ignore_errors=True)

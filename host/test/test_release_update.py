@@ -85,7 +85,7 @@ ENV = {
     "RELEASE_UPDATE_HEALTH_TIMEOUT": "1", "RELEASE_UPDATE_APPUPDATE_LOCK": P("none"),
     "RELEASE_UPDATE_SYSUPDATE_LOCK": P("none"), "RELEASE_UPDATE_INTERFACE_ENV": P("none"),
     "FAKE_INSTALL_LOG": P("install.log"), "RELEASE_UPDATE_HEALTH_UNITS": "nginx.service tacomp.service",
-    "RELEASE_UPDATE_REBOOT_NEEDED": P("reboot-needed"),
+    "RELEASE_UPDATE_REBOOT_NEEDED": P("reboot-needed"), "RELEASE_UPDATE_PROC": P("proc"),
     "RELEASE_UPDATE_HOTSWITCH_UNITS": "tacomp.service teslalinux-api.service teslalinux-atl.service",
 }
 os.environ.update(ENV)
@@ -192,8 +192,9 @@ NEW = ("v0.6.0", "20261201-aaaa1111")
 
 class Base(unittest.TestCase):
     def setUp(self):
-        for d in ("state", "opt", "backup", "art"):
+        for d in ("state", "opt", "backup", "art", "proc"):
             shutil.rmtree(P(d), ignore_errors=True)
+        self.boot("boot-1")
         for f in ("install.log", "systemctl.log", "units.down", "app-state.json", "base.apk", "install.state", "reboot-needed"):
             if os.path.exists(P(f)):
                 os.unlink(P(f))
@@ -221,11 +222,22 @@ class Base(unittest.TestCase):
     def prefix_release(self):
         return (sysm.installed() or {}).get("release")
 
-    def app_drew(self):
+    def app_drew(self, up=None, wall=None):
+        """The app started (up seconds after the device; the wall clock said wall) and drew a picture."""
         with open(P("base.apk"), "w") as f:
             f.write("apk")
         with open(P("app-state.json"), "w") as f:
-            json.dump({"pid": 1, "started": time.time(), "firstFrame": time.time() + 1}, f)
+            json.dump({"pid": 4242, "started": wall or time.time(), "firstFrame": (wall or time.time()) + 1}, f)
+        os.makedirs(P("proc", "4242"), exist_ok=True)
+        ticks = int((sysm.uptime() + 5 if up is None else up) * os.sysconf("SC_CLK_TCK"))
+        with open(P("proc", "4242", "stat"), "w") as f:
+            f.write("4242 (Thread) (x) S " + "0 " * 18 + "%d 0 0\n" % ticks)
+
+    def boot(self, name):
+        """The next start of the device."""
+        os.makedirs(P("proc", "sys/kernel/random"), exist_ok=True)
+        with open(P("proc", "sys/kernel/random/boot_id"), "w") as f:
+            f.write(name + "\n")
 
 
 class Releases(unittest.TestCase):
@@ -567,6 +579,162 @@ class Rollback(Base):
         self.assertEqual(st["lastResult"], "rolled-back")
         self.assertIn("picture", st["lastMessage"])
         self.assertEqual(self.prefix_release(), "v0.5.0")
+
+    def test_clock_jump_during_the_check_is_no_failure(self):
+        # the network time moves the clock 9 hours ahead between the app's start and its first picture
+        self.run_cycle()
+        self.boot("boot-2")
+        with open(P("base.apk"), "w") as f:
+            f.write("apk")
+        wall, polls, real = [time.time() - 9 * 3600], [], ru.time
+
+        class Clock:
+            def __getattr__(self, n):
+                return getattr(real, n)
+
+            def time(self):
+                return wall[0]
+
+            def sleep(_self, s):
+                polls.append(s)
+                if len(polls) == 1:
+                    wall[0] += 9 * 3600
+                if len(polls) == 3:
+                    self.app_drew(up=real.clock_gettime(real.CLOCK_MONOTONIC) - 1, wall=real.time() - 9 * 3600)
+                real.sleep(0.01)
+        ru.time = Clock()
+        self.addCleanup(setattr, ru, "time", real)
+        ru.cmd_health()
+        st = ru.load_state()
+        self.assertEqual(st["lastResult"], "installed", st["lastMessage"])
+        self.assertEqual(self.prefix_release(), "v0.6.0")
+        self.assertEqual(st["bad"], {})
+
+    def test_the_old_release_drawing_does_not_pass_a_hot_switch(self):
+        self.run_cycle()
+        with open(P("base.apk"), "w") as f:
+            f.write("apk")
+        st = ru.load_state()
+        st["health"]["windowUp"] = 500
+        ru.save_state(st)
+        self.app_drew(up=100)
+        self.assertFalse(sysm.app_first_frame(500))
+        self.app_drew(up=501)
+        self.assertTrue(sysm.app_first_frame(500))
+        shutil.rmtree(P("proc", "4242"))  # it stopped since
+        self.assertFalse(sysm.app_first_frame(500))
+
+    def test_short_starts_are_no_failure(self):
+        # the car cuts the power again and again before the first picture
+        self.run_cycle()
+        with open(P("base.apk"), "w") as f:
+            f.write("apk")
+
+        class Cut(BaseException):
+            pass
+        real = ru.time
+
+        class Clock:
+            def __getattr__(self, n):
+                return getattr(real, n)
+
+            def sleep(self, s):
+                raise Cut()
+        for n in range(8):
+            self.boot("boot-%d" % (n + 2))
+            ru.time = Clock()
+            try:
+                with self.assertRaises(Cut):
+                    ru.cmd_health()
+            finally:
+                ru.time = real
+        self.assertEqual(ru.load_state()["health"]["shortBoots"], 8)
+        self.boot("boot-20")
+        self.app_drew()
+        ru.cmd_health()
+        self.assertEqual(ru.load_state()["lastResult"], "installed")
+        self.assertEqual(self.prefix_release(), "v0.6.0")
+
+    def test_too_many_starts_are_a_failure(self):
+        self.assertEqual(ru.health_verdict([], False, 0, 0, 2, 3), "wait")
+        self.assertTrue(ru.health_verdict([], False, 0, 0, 3, 0).startswith("fail"))
+        self.assertTrue(ru.health_verdict([], False, 0, 0, 0, 12).startswith("fail"))
+        self.assertEqual(ru.health_verdict([], True, 5, 0, 3, 12), "ok")
+
+    class Cut(BaseException):
+        pass
+
+    def cut_install(self, after_switch=True):
+        """An install the power cut ended, after (or before) the new release's link was in place."""
+        real = sysm.run
+
+        def run(cmd, log, **kw):
+            if "install" in cmd and after_switch:
+                real(cmd, log, **kw)
+            if "install" in cmd:
+                raise self.Cut()
+            return real(cmd, log, **kw)
+        sysm.run = run
+        try:
+            with self.assertRaises(self.Cut):
+                self.run_cycle(booting="pending" in (ru.load_state() or {}) and bool(ru.load_state()["pending"]))
+        finally:
+            sysm.run = real
+
+    def test_install_cut_short_is_finished_at_the_next_start(self):
+        for after_switch in (True, False):
+            with self.subTest(after_switch=after_switch):
+                self.setUp()
+                self.cut_install(after_switch)
+                self.assertEqual(self.prefix_release(), "v0.6.0" if after_switch else "v0.5.0")
+                st = self.run_cycle()  # a run under the app: waits
+                self.assertEqual(st["lastResult"], "install-cut-short")
+                self.assertTrue(st["pending"])
+                self.boot("boot-2")
+                st = self.run_cycle(auto=False, booting=True)  # whatever the settings say
+                self.assertEqual(self.prefix_release(), "v0.6.0")
+                self.assertEqual(st["health"]["from"], "v0.5.0")
+                self.assertFalse(st["health"]["hotswitch"])
+                self.assertIsNone(st["pending"])
+                # the release before it is still the one to go back to
+                with open(P("units.down"), "w") as f:
+                    f.write("tacomp.service\n")
+                ru.cmd_health()
+                self.assertEqual(self.prefix_release(), "v0.5.0")
+
+    def test_install_cut_short_again_and_again_goes_back(self):
+        self.cut_install()
+        for _ in range(3):
+            self.cut_install()
+        st = self.run_cycle(booting=True)
+        self.assertEqual(st["lastResult"], "install-failed", st["lastMessage"])
+        self.assertEqual(self.prefix_release(), "v0.5.0")
+        self.assertIn("v0.6.0", st["bad"])
+        self.assertIsNone(st["pending"])
+
+    def test_going_back_cut_short_is_finished(self):
+        self.run_cycle()
+        with open(P("units.down"), "w") as f:
+            f.write("tacomp.service\n")
+        real = sysm.roll_back_to
+        for after in (False, True):
+            def roll_back_to(*a):
+                if after:
+                    real(*a)
+                raise self.Cut()
+            sysm.roll_back_to = roll_back_to
+            try:
+                with self.assertRaises(self.Cut):
+                    ru.cmd_health()
+            finally:
+                sysm.roll_back_to = real
+        self.assertTrue(os.path.exists(ru._p("health.json")))
+        ru.cmd_health()
+        st = ru.load_state()
+        self.assertEqual(st["lastResult"], "rolled-back")
+        self.assertEqual(self.prefix_release(), "v0.5.0")
+        self.assertIn("v0.6.0", st["bad"])
+        self.assertIsNone(st["health"])
 
     def test_rollback_without_a_backup_set(self):
         # an installer run that changed nothing but the link leaves no set: the link alone goes back,

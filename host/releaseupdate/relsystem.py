@@ -31,6 +31,7 @@ INTERFACE_ENV = E("RELEASE_UPDATE_INTERFACE_ENV", "/etc/teslalinux/interface.env
 APP_STATE_FILE = E("RELEASE_UPDATE_APP_STATE", "/run/tesla/teslalinux-app-state.json")
 APP_APK = E("RELEASE_UPDATE_APP_APK", "/var/lib/teslalinux/apps/com.waze/base.apk")
 APP_UNIT = "teslalinux-atl.service"
+PROC = E("RELEASE_UPDATE_PROC", "/proc")
 # what must run after an update (tools/pios/install.sh doctor's core units), the app's unit too
 # when an app is installed
 HEALTH_UNITS = E("RELEASE_UPDATE_HEALTH_UNITS", "nginx.service tacomp.service teslalinux-api.service hostapd.service dnsmasq.service").split()
@@ -391,11 +392,24 @@ def free_bytes(path):
         return 0
 
 
-def boot_time():
+def uptime():
+    """Seconds since the start of the device: what the health check counts in (the wall clock moves by
+    hours when the network time arrives on a board without a battery clock)."""
+    return time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def boot_id():
+    return (_read(os.path.join(PROC, "sys/kernel/random/boot_id")) or "").strip()
+
+
+def process_started(pid):
+    """When a process of this boot started, in uptime() seconds, or None (no such process)."""
+    stat = _read(os.path.join(PROC, str(int(pid)), "stat"))
     try:
-        return time.time() - float((_read("/proc/uptime") or "0").split()[0])
-    except ValueError:
-        return 0
+        # field 22, after the command name in parentheses, which may hold anything
+        return int(stat.rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+    except (AttributeError, IndexError, ValueError):
+        return None
 
 
 def units_down():
@@ -412,14 +426,15 @@ def app_restarts():
 
 
 def app_first_frame(since):
-    """Whether the app drew its first picture after `since` (the launcher's state file: a start at
-    or after it with firstFrame set, as the car page's start overlay sees it). True without an app."""
+    """Whether the app drew its first picture in a start at or after `since` (uptime()): the launcher's
+    state file (this boot's: it is in /run) with firstFrame set, as the car page's start overlay sees
+    it, and its process still running, which says when it started. True without an app."""
     if not os.path.isfile(APP_APK):
         return True
     try:
         with open(APP_STATE_FILE) as f:
             st = json.load(f)
-    except (OSError, ValueError):
+        started = process_started(st["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
         return False
-    started, frame = st.get("started"), st.get("firstFrame")
-    return isinstance(frame, (int, float)) and isinstance(started, (int, float)) and started >= since - 5
+    return isinstance(st.get("firstFrame"), (int, float)) and started is not None and started >= since - 1
