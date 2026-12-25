@@ -83,6 +83,10 @@ collect() {
   for f in /var/log/teslalinux/*.log; do
     [[ -f "$f" ]] && tail -c 4M "$f" > "$d/log/$(basename "$f")"
   done
+  # what became of Waze's sign-in at each start (teslalinux-login-guard; no secret in it, unlike its copy)
+  for f in "${TESLALINUX_APP_DATA_ROOT:-/var/lib/tesla/android}"/*-login/log.txt; do
+    [[ -f "$f" ]] && cp "$f" "$d/log/$(basename "$(dirname "$f")").log"
+  done
   collect_more "$d"
   # the app's own log: Waze keeps one in its data directory (spdlog.logdata, rotated to
   # spdlog.N.logdata) with what the journal never sees, e.g. its voice guidance deciding not to

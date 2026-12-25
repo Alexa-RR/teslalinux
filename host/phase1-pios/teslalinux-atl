@@ -337,6 +337,12 @@ except sqlite3.Error as e:
     print("teslalinux-atl: Waze's log level not set: %s" % e)
 EOF
 fi
+# Waze's sign-in put back when its files were lost (host/teslalinux-login-guard: the car cuts the power
+# at any moment). Only where its path unit watches the file too, which is how it learns of a sign-out.
+LOGIN_GUARD="${TESLALINUX_LOGIN_GUARD:-/usr/local/bin/teslalinux-login-guard}"
+if [[ -r "$LOGIN_GUARD" && -d /run/systemd/system ]]; then
+  ANDROID_APP_DATA_DIR="$DATA_DIR" python3 -I "$LOGIN_GUARD" start || true
+fi
 # the clock the app starts with, for teslalinux-clockguard: the wall clock and the time since boot
 APP_CLOCK="${TESLALINUX_APP_CLOCK:-${XDG_RUNTIME_DIR:-/run/tesla}/teslalinux-app-clock}"
 if [[ -x "$CLOCK_WAIT" ]]; then
