@@ -430,6 +430,19 @@ class Decisions(unittest.TestCase):
         self.assertEqual(au.health_verdict(False, 5, 0, 900, 3), "wait")
         self.assertTrue(au.health_verdict(False, 901, 0, 900, 3).startswith("fail: no MainScreenVisible"))
         self.assertTrue(au.health_verdict(False, 30, 3, 900, 3).startswith("fail: the app crashed 3 times"))
+        # waiting for the driver the marker does not come: running for a while without a crash is enough
+        self.assertEqual(au.health_verdict(False, 60, 0, 900, 3, waiting=True), "wait")
+        self.assertEqual(au.health_verdict(False, 130, 0, 900, 3, waiting=True), "ok")
+        self.assertEqual(au.health_verdict(False, 130, 1, 900, 3, waiting=True), "wait")
+        self.assertTrue(au.health_verdict(False, 130, 3, 900, 3, waiting=True).startswith("fail"))
+
+    def test_marker_is_dated_by_the_time_since_boot(self):
+        # the journal's wall clock times are off by hours on a board without a battery clock
+        line = '{"__REALTIME_TIMESTAMP":"1","__MONOTONIC_TIMESTAMP":"41000000","MESSAGE":[72,0]}'
+        self.assertTrue(au.logged_after(line, 40))
+        self.assertFalse(au.logged_after(line, 42))
+        self.assertFalse(au.logged_after("", 0))
+        self.assertFalse(au.logged_after("-- No entries --\n[]", 0))
 
     def test_health_marker_follows_the_interface(self):
         # Car mode runs the app headless: no MainScreenVisible, its map screen reaching ATL's car host
@@ -497,7 +510,7 @@ class StateMachine(unittest.TestCase):
                           APPUPDATE_IDLE_RECHECK="0")
         self.saved = {k: getattr(au, k) for k in ("APPS_DIR", "STATE_DIR", "SETTINGS_FILE", "AUTH_FILE", "TLPLAY", "APP_DATA_DIR",
                                                    "ART_CACHE", "HEALTH_ENV", "APP_USER", "uplink_metered", "car_state", "marker_logged",
-                                                   "unit_restarts", "boot_time")}
+                                                   "unit_restarts", "boot_id", "uptime", "HEALTH_TIMEOUT", "swap_dirs")}
         au.APPS_DIR, au.STATE_DIR, au.SETTINGS_FILE = t("apps"), t("state"), t("settings.json")
         au.AUTH_FILE, au.TLPLAY, au.APP_DATA_DIR = t("play", "auth.json"), t("tlplay"), t("data", "waze")
         au.ART_CACHE, au.HEALTH_ENV, au.APP_USER = t("art"), t("run", "health.env"), ""
@@ -507,9 +520,11 @@ class StateMachine(unittest.TestCase):
         self.marker = True
         au.uplink_metered = lambda: (self.metered, self.cellular, "test0")
         au.car_state = lambda: (self.connected, "test")
-        au.marker_logged = lambda since: self.marker
+        au.marker_logged = lambda since, pattern=None: self.question if pattern else self.marker
+        self.question = False
         au.unit_restarts = lambda: 0
-        au.boot_time = lambda: 0
+        au.boot_id = lambda: self.boot
+        self.boot = "boot-1"
         self.mode(latest=VC)
         # "installed": the real set (symlinks; install-app.sh parses it) labelled as an older versionCode
         # in installed.json, which is what the updater reads
@@ -722,6 +737,198 @@ class StateMachine(unittest.TestCase):
         st = self.state()
         self.assertEqual(st["lastResult"], "updated")
         self.assertFalse(os.path.exists(self.t("state", "health.json")))
+
+    def boot_installed(self):
+        """a staged update installed at a start, its health check still to come"""
+        self.connected = True
+        au.cmd_run(False)
+        au.cmd_boot()
+        self.assertEqual(self.state()["health"]["versionCode"], VC)
+
+    def login(self, entries=1, data=None):
+        prefs = os.path.join(data or au.APP_DATA_DIR, au.LOGIN_PREFS)
+        os.makedirs(os.path.dirname(prefs), exist_ok=True)
+        with open(prefs, "w") as f:
+            f.write("<map>\n" + "".join('    <string name="%s">x</string>\n' % n for n in
+                    ["__androidx_security_crypto_encrypted_prefs_key_keyset__",
+                     "__androidx_security_crypto_encrypted_prefs_value_keyset__"] + ["e%d" % i for i in range(entries)]) + "</map>\n")
+
+    def test_clock_jump_during_the_check_is_no_failure(self):
+        # the network time moves the clock 9 hours ahead 12 s into the check, before the map is up
+        self.boot_installed()
+        up, wall, polls = [30.0], [1000.0], []
+        au.uptime = lambda: up[0]
+        real_time = au.time
+
+        class Clock:
+            def __getattr__(self, n):
+                return getattr(real_time, n)
+
+            def time(self):
+                return wall[0]
+
+            def sleep(self, s):
+                up[0] += s
+                wall[0] += s + (9 * 3600 if len(polls) == 2 else 0)
+        au.time = Clock()
+        self.addCleanup(setattr, au, "time", real_time)
+
+        def marker(since, pattern=None):
+            polls.append(since)
+            return len(polls) > 6
+        au.marker_logged = marker
+        au.cmd_health()
+        st = self.state()
+        self.assertEqual(st["lastResult"], "updated", st["lastMessage"])
+        self.assertEqual(st["installed"]["versionCode"], VC)
+        self.assertEqual(st["bad"], {})
+
+    def test_signed_out_app_is_no_failure(self):
+        self.login(entries=0)
+        self.marker = False
+        self.boot_installed()
+        self.assertFalse(self.state()["health"]["signedIn"])
+        up = [10.0]
+        au.uptime = lambda: up.__setitem__(0, up[0] + 65) or up[0]
+        saved, au.time.sleep = au.time.sleep, lambda s: None
+        self.addCleanup(setattr, au.time, "sleep", saved)
+        au.cmd_health()
+        self.assertEqual(self.state()["lastResult"], "updated", self.state()["lastMessage"])
+        self.assertIn("waiting for the driver", self.state()["lastMessage"])
+
+    def test_versions_refused_by_the_old_check_get_another_chance(self):
+        os.makedirs(self.t("state"), exist_ok=True)
+        with open(self.t("state", "state.json"), "w") as f:
+            json.dump({"bad": {"1": {"at": 1, "reason": "no its car map screen within 900 s"},
+                               "2": {"at": 1, "reason": "no MainScreenVisible within 900 s", "uptime": True},
+                               "3": {"at": 1, "reason": "the app crashed 3 times without reaching MainScreenVisible"},
+                               "4": {"at": 1, "reason": "verification: signer"}}}, f)
+        self.assertEqual(sorted(self.state()["bad"]), ["2", "3", "4"])
+
+    def test_a_question_on_the_car_screen_is_no_failure(self):
+        # "Start a new drive?" with nobody in the car to answer it
+        self.login()
+        self.marker, self.question = False, True
+        self.assertIsNotNone(re.search(au.CAR_ANY_TEMPLATE, "I/ATLCarHost( 9794): [1/2] template: TemplateWrapper{template=MessageTemplate{title=Start"))
+        for interface, result in (("phone", "rolled-back"), ("car", "updated")):
+            with self.subTest(interface):
+                self.tearDown()
+                self.setUp()
+                self.login()
+                self.marker, self.question = False, True
+                saved_i, au.app_interface = au.app_interface, lambda: interface
+                self.addCleanup(setattr, au, "app_interface", saved_i)
+                self.boot_installed()
+                up = [10.0]
+                au.uptime = lambda: up.__setitem__(0, up[0] + 65) or up[0]
+                saved, au.time.sleep = au.time.sleep, lambda s: None
+                try:
+                    au.cmd_health()
+                finally:
+                    au.time.sleep = saved
+                self.assertEqual(self.state()["lastResult"], result, self.state()["lastMessage"])
+
+    def test_signed_in_reads_the_backup_first(self):
+        self.login(entries=2)
+        self.assertTrue(au.signed_in())
+        os.rename(os.path.join(au.APP_DATA_DIR, au.LOGIN_PREFS), os.path.join(au.APP_DATA_DIR, au.LOGIN_PREFS + ".bak"))
+        self.assertTrue(au.signed_in())
+        self.login(entries=0)
+        self.assertTrue(au.signed_in())
+        os.unlink(os.path.join(au.APP_DATA_DIR, au.LOGIN_PREFS + ".bak"))
+        self.assertFalse(au.signed_in())
+
+    def test_unfinished_snapshot_never_replaces_the_data(self):
+        self.boot_installed()
+        self.assertTrue(au.snapshot_info(self.t("state", "data-before")))
+        os.unlink(self.t("state", "data-before", au.SNAPSHOT_MARK))  # the power went while it was copied
+        with open(os.path.join(au.APP_DATA_DIR, "db"), "w") as f:
+            f.write("current")
+        self.marker, au.HEALTH_TIMEOUT = False, 0
+        au.cmd_health()
+        self.assertEqual(self.state()["lastResult"], "rolled-back")
+        self.assertEqual(rd(os.path.join(au.APP_DATA_DIR, "db")), "current")
+
+    def test_rollback_cut_short_anywhere_is_finished(self):
+        # the power goes at every step in turn: the next start's health unit finishes the rollback
+        class Cut(BaseException):
+            pass
+        steps = ("rename", "unlink", "sync")
+        for n in range(1, 40):
+            with self.subTest(step=n):
+                self.tearDown()
+                self.setUp()
+                self.login()
+                self.boot_installed()
+                with open(os.path.join(au.APP_DATA_DIR, "db"), "w") as f:
+                    f.write("migrated")
+                self.marker, au.HEALTH_TIMEOUT = False, 0
+                count, inside = [0], [False]
+                saved = [(os, k, getattr(os, k)) for k in steps] + [(shutil, "rmtree", shutil.rmtree), (au, "swap_dirs", au.swap_dirs)]
+
+                def one_step(real, counts=lambda *a: True):
+                    # what a step does inside is the step's (swap_dirs is one call on the device, renameat2)
+                    def f(*a, **kw):
+                        if inside[0] or not counts(*a):
+                            return real(*a, **kw)
+                        count[0] += 1
+                        if count[0] == n:
+                            raise Cut()
+                        inside[0] = True
+                        try:
+                            return real(*a, **kw)
+                        finally:
+                            inside[0] = False
+                    return f
+                for mod, k, real in saved:
+                    setattr(mod, k, one_step(real, os.path.isdir if k == "rmtree" else lambda *a: True))
+                cut = False
+                try:
+                    au.cmd_health()
+                except Cut:
+                    cut = True
+                finally:
+                    for mod, k, real in saved:
+                        setattr(mod, k, real)
+                self.assertTrue(au.installed_info(), "an app is installed at every moment")
+                self.assertTrue(os.path.isfile(os.path.join(au.APP_DATA_DIR, "db")), "the data are there at every moment")
+                self.assertTrue(au.signed_in())
+                self.boot = "boot-2"
+                au.cmd_health()
+                st = self.state()
+                self.assertEqual(st["installed"]["versionCode"], VC - 100)
+                self.assertEqual(rd(os.path.join(au.APP_DATA_DIR, "db")), "old-data")
+                self.assertIn(str(VC), st["bad"])
+                self.assertIsNone(st["health"])
+                self.assertEqual(os.listdir(os.path.dirname(au.APP_DATA_DIR)), ["waze"])
+                self.assertFalse(os.path.exists(os.path.join(au.APP_DATA_DIR, au.SNAPSHOT_MARK)))
+            if not cut:
+                self.assertGreater(n, 8)
+                return
+        self.fail("the rollback never ran to its end")
+
+    def test_install_cut_short_keeps_the_previous_version(self):
+        # the power goes while the new version is compiled, after it took the old one's place
+        self.connected = True
+        au.cmd_run(False)
+
+        class Cut(BaseException):
+            pass
+
+        def compile_app():
+            raise Cut()
+        saved, au.compile_app = au.compile_app, compile_app
+        self.addCleanup(setattr, au, "compile_app", saved)
+        with self.assertRaises(Cut):
+            au.cmd_boot()
+        self.assertEqual(self.state()["installing"]["previous"]["versionCode"], VC - 100)
+        au.compile_app = lambda: False
+        au.cmd_boot()
+        st = self.state()
+        self.assertEqual(st["health"]["previousVersionCode"], VC - 100)
+        self.assertIsNone(st["installing"])
+        self.assertEqual(au.installed_info(os.path.join(au.APPS_DIR, "com.waze.old"))["versionCode"], VC - 100)
+        self.assertEqual(rd(self.t("state", "data-before", "db")), "old-data")
 
     def test_manual_rollback(self):
         au.cmd_run(False)
