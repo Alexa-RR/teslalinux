@@ -190,10 +190,28 @@ Settings > App updates > **Upload an update** takes a `.apkm` (APKMirror), `.xap
    `/run/teslalinux/appupdate-health.env` sets `ANDROID_LOG_TAGS=*:d` (the car runs with `*:w`; the
    marker is known to show at the VM's debug level). `teslalinux-atl.service` reads the file.
    After a boot-time install, `teslalinux-appupdate-health.service` watches the journal; after a power
-   cut the window starts again.
+   cut the window starts again. In the car interface the sign is Waze's map template reaching ATL's car
+   host. A Waze that waits for the driver does not get to either (signed out before the update and still, or
+   "Start a new drive?" on the car screen): there it passes after 120 s without a crash. The window is counted in the device's running time (`CLOCK_MONOTONIC`,
+   the journal's `__MONOTONIC_TIMESTAMP`), never by the wall clock: a board without a battery clock
+   starts hours behind, and the network time arriving during the check used to end it as "no map within
+   900 s".
 7. **Rollback** on failure: the app is stopped, `com.waze.old` comes back with the data copy, the ART
    cache is cleared, the app starts again, the version is marked bad, and the page shows a notice.
    `teslalinux-appupdate rollback` does the same by hand.
+
+**Power cuts.** The car switches the device off without a warning, also in the middle of all this. The
+state says what is being done before it is done: an install cut short is finished at the next start (the
+version before it stays the one to go back to), and so is a rollback. The data copy counts only once all
+of it is on the disk (`.teslalinux-snapshot` in it, written last); `com.waze` and the app's data are each
+swapped in one step (`renameat2(RENAME_EXCHANGE)`), so there is an app and its data at every moment; the
+compiled code is on the disk before the app starts from it.
+
+**Waze's sign-in** has a second copy of its own (`host/teslalinux-login-guard`), independent of updates:
+`/var/lib/tesla/android/waze-login/login.json` (0600), taken whenever Waze writes its credentials file
+(`teslalinux-login-guard.path`). The launcher puts it back before Waze starts when the file or its
+keystore key is missing or damaged. Signing out in Waze deletes the copy. `log.txt` beside it has one line
+per start and is part of the saved logs.
 
 Failures back off exponentially: 10 min, 20, 40, ... up to 24 h, +-20 % jitter. "Check now" ignores the
 backoff. The page shows **"Update server unavailable since <time>"** from the first failed check until
@@ -287,6 +305,7 @@ pacing tool finds the same code in it ("may not work"), else falls back to Waze'
 | `APPUPDATE_MAX_FILE_BYTES`, `APPUPDATE_MAX_TOTAL_BYTES`, `APPUPDATE_DOWNLOAD_DEADLINE` | 600 MB, 1 GB, 5400 s |
 | `APPUPDATE_MAX_UPLOAD` (and api.py's `TESLALINUX_APPUPDATE_MAX_UPLOAD`, nginx `client_max_body_size`) | 400 MB |
 | `APPUPDATE_HEALTH_TIMEOUT`, `APPUPDATE_HEALTH_MARKER`, `APPUPDATE_HEALTH_LOG_TAGS`, `APPUPDATE_HEALTH_MAX_RESTARTS` | 900 s, `MainScreenVisible`, `*:d`, 3 |
+| `APPUPDATE_HEALTH_WAITING` | 120 s: how long a Waze that waits for the driver must run without a crash to pass |
 | `APPUPDATE_DISPLAY_PORTS` | `9091,9999` |
 
 ## Why this tool
