@@ -15,6 +15,44 @@ version's.
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-25
+
+Waze keeps its data and its sign-in through updates and power cuts.
+
+### Waze no longer goes back to old data
+
+*A good Waze update could be undone when the car started, and Waze's newest data went with it.*
+
+- After an update, the device checks that Waze starts. When the network time arrived during that
+  check, a good update could count as failed: the device went back to the older Waze and an older
+  copy of its data. The check now ignores changes of the clock. It also passes when Waze waits for
+  you, for example with "Start a new drive?". Versions refused by mistake are tried again.
+- Turning the car off in the middle of an update, or while the device goes back to an older version,
+  is safe now, for Waze and for teslalinux itself. The next start finishes what was cut short.
+
+### Waze stays signed in
+
+*Your Waze sign-in now has a second copy on the device.*
+
+- If Waze's sign-in is ever lost or damaged, the device puts it back at the next start. Signing out
+  in Waze deletes the copy.
+- If your Waze is signed out now, sign in once more after this update: set Settings > Waze interface
+  to Phone, sign in, and set it back to Car.
+
+### Platform
+
+- `teslalinux-appupdate` and `teslalinux-release-update` count their health checks in the device's
+  running time instead of the wall clock. A board without a battery clock starts hours behind, and the
+  check ended as "no its car map screen within 900 s" as soon as the time was set.
+- Installs and rollbacks record what they do before they do it and are finished at the next start.
+  Waze's data copy counts only once all of it is on the disk, and swaps are one step
+  (`renameat2(RENAME_EXCHANGE)`). Starts that the car cuts short no longer count against a release.
+- `teslalinux-login-guard`: the second copy of Waze's credentials file and its keystore key, with one
+  log line per start in the saved logs.
+- ATL at f3f46cb4: one `SharedPreferences` object per file for every thread, as in AOSP (two threads
+  could each get their own and overwrite each other's values), `deleteSharedPreferences()` deletes
+  the backup file too, and a keystore key file that cannot be read is never replaced by a new key.
+
 ## [1.0.2] - 2026-12-22
 
 Waze stays signed in when the car turns off.
@@ -1734,7 +1772,8 @@ Wi-Fi and LTE, Audio, GPS, Language and region, Keyboard and App updates.
   and versionCode, keeps the previous version), `tools/appupdate/` (`tlplay`, `teslalinux-appupdate`).
 - The Alpine image (`tools/image/`, `docs/ALPINE-IMAGE.md`), a second, experimental target.
 
-[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Alexa-RR/teslalinux/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Alexa-RR/teslalinux/compare/v0.9.6...v1.0.0

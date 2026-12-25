@@ -113,6 +113,81 @@ public class PrefsTest {
 		check("clear() is told as a null key (target R and later)", keys.equals(Arrays.asList(null, "c"))
 		    || (ATLLoadedApp.getPrimaryApplication().pkg.applicationInfo.targetSdkVersion < 30 && keys.equals(Arrays.asList("c"))), keys.toString());
 		prefs.unregisterOnSharedPreferenceChangeListener(listener);
+		oneInstance(ctx);
+		deleted(ctx);
+		unreadableKey();
+	}
+
+	/* two instances of one file would write their own copies over each other's */
+	static void oneInstance(final Context ctx) throws Exception {
+		final java.util.concurrent.atomic.AtomicInteger bad = new java.util.concurrent.atomic.AtomicInteger();
+		for (int round = 0; round < 200; round++) {
+			final String name = "shared" + round;
+			final CountDownLatch go = new CountDownLatch(1), done = new CountDownLatch(8);
+			final java.util.Set<SharedPreferences> seen = Collections.newSetFromMap(new java.util.IdentityHashMap<SharedPreferences, Boolean>());
+			for (int i = 0; i < 8; i++) {
+				final Context c = i % 2 == 0 ? ctx : context();
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							go.await();
+							SharedPreferences p = c.getSharedPreferences(name, 0);
+							synchronized (seen) {
+								seen.add(p);
+							}
+						} catch (Throwable t) {
+							bad.incrementAndGet();
+						}
+						done.countDown();
+					}
+				}).start();
+			}
+			go.countDown();
+			done.await();
+			if (seen.size() != 1 || seen.contains(null))
+				bad.incrementAndGet();
+		}
+		check("one SharedPreferences per file, whichever thread or context asks first", bad.get() == 0, bad + " of 200 rounds");
+	}
+
+	static void deleted(Context ctx) throws Exception {
+		SharedPreferences p = ctx.getSharedPreferences("deleted", 0);
+		p.edit().putString("a", "1").commit();
+		File file = ctx.getSharedPrefsFile("deleted"), backup = new File(file.getPath() + ".bak");
+		java.nio.file.Files.copy(file.toPath(), backup.toPath()); /* a write a power cut ended */
+		check("deleteSharedPreferences() takes the backup too", ctx.deleteSharedPreferences("deleted") && !file.exists() && !backup.exists(), "left");
+		SharedPreferences again = ctx.getSharedPreferences("deleted", 0);
+		check("deleted preferences are empty and a new object", again != p && again.getAll().isEmpty(), again.getAll().toString());
+	}
+
+	static SecretKey newKey(String alias) throws Exception {
+		KeyGenerator g = KeyGenerator.getInstance("AES", "AndroidKeyStore");
+		g.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+		           .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());
+		return g.generateKey();
+	}
+
+	/* a key file that cannot be read at the moment is not a missing key: nothing may take its place. Runs
+	 * before the keystore's first use in this process, which reads the files. */
+	static void unreadableKey() throws Exception {
+		File dir = new File(System.getenv("ANDROID_APP_DATA_DIR"), "keystore"), file = new File(dir, "kept");
+		dir.mkdirs();
+		byte[] body = ("AES\n" + Base64.encodeToString(new byte[32], Base64.NO_WRAP) + "\n").getBytes("UTF-8");
+		java.nio.file.Files.write(file.toPath(), body);
+		Os.chmod(file.getPath(), 0);
+		boolean refused = false;
+		try {
+			newKey("kept");
+		} catch (Exception e) {
+			refused = true;
+		}
+		boolean other = newKey("other") != null;
+		Os.chmod(file.getPath(), 0600);
+		check("a key that cannot be read is not replaced", refused && Arrays.equals(body, java.nio.file.Files.readAllBytes(file.toPath())), "refused " + refused);
+		check("other keys are made meanwhile", other, "");
+		KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+		ks.load(null);
+		check("it is there once it can be read", ks.containsAlias("kept"), "no key");
 	}
 
 	static final String TOKEN = "a sign-in token";
