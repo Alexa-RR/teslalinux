@@ -1,0 +1,18 @@
+[Unit]
+Description=teslalinux: a second copy of Waze's sign-in, put back when the first is lost
+# several writes in a row are ordinary: the path unit must not give up over them
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=tesla
+Group=tesla
+Environment=ANDROID_APP_DATA_DIR=/var/lib/tesla/android/waze
+ExecStart=/usr/bin/python3 -I /usr/local/bin/teslalinux-login-guard changed
+Nice=10
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tesla/android
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes

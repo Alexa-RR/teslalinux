@@ -1,0 +1,9 @@
+[Unit]
+Description=teslalinux: Waze wrote its sign-in file (teslalinux-login-guard keeps a second copy)
+
+[Path]
+# the app's data directory: ANDROID_APP_DATA_DIR of teslalinux-atl.service
+PathChanged=/var/lib/tesla/android/waze/base.apk_/shared_prefs/com.waze.authentication.xml
+
+[Install]
+WantedBy=multi-user.target

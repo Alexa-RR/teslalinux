@@ -81,10 +81,11 @@ UNITS=(teslalinux-netconfig.service teslalinux-dbus.service teslalinux-uplink.se
   teslalinux-api.service teslalinux-gps.service teslalinux-audio.service teslalinux-pipewire.service
   teslalinux-wireplumber.service teslalinux-pipewire-pulse.service teslalinux-atl.service teslalinux-boottime.service
   teslalinux-gates.service teslalinux-grok.service teslalinux-carkey.service teslalinux-carsync.service
-  teslalinux-clockguard.service)
+  teslalinux-clockguard.service teslalinux-login-guard.path)
 # installed, never enabled here: teslalinux-set-grok enables it while Grok remote control is on
 # teslalinux-diag: teslalinux-set-diagnostics enables it while Share diagnostics is on
-OPTIONAL_UNITS=(teslalinux-cloudflared.service teslalinux-diag.service)
+# teslalinux-login-guard.service: started by its path unit
+OPTIONAL_UNITS=(teslalinux-cloudflared.service teslalinux-diag.service teslalinux-login-guard.service)
 APP_UNITS=(teslalinux-atl.service teslalinux-audio.service teslalinux-gps.service teslalinux-api.service
   teslalinux-pipewire-pulse.service teslalinux-wireplumber.service teslalinux-pipewire.service tacomp.service teslalinux-dbus.service)
 # runtime packages next to the dist's MANIFEST list (tools/debian/carstack.sh, host/phase1-pios/provision.sh)
@@ -813,7 +814,7 @@ step_files() {
   cp -r "$P/host/phase1-pios/etc/." /usr/share/teslalinux/templates/
   install -m 0644 "$P/host/phase1-pios/env" /usr/share/teslalinux/env.template
   for f in teslalinux-render teslalinux-restart-app teslalinux-set-locale teslalinux-set-keyboard teslalinux-set-app-interface teslalinux-network \
-           teslalinux-system-update teslalinux-uplink teslalinux-usb-quirks teslalinux-dexopt teslalinux-set-gpu-speed teslalinux-boottime teslalinux-logs teslalinux-clockguard teslalinux-clock-wait teslalinux-set-diagnostics teslalinux-diag; do
+           teslalinux-system-update teslalinux-uplink teslalinux-usb-quirks teslalinux-dexopt teslalinux-set-gpu-speed teslalinux-boottime teslalinux-logs teslalinux-clockguard teslalinux-clock-wait teslalinux-login-guard teslalinux-set-diagnostics teslalinux-diag; do
     put_file "$P/host/$f" "/usr/local/bin/$f" 0755
   done
   put_file "$P/host/phase1-pios/teslalinux-apply-display" /usr/local/bin/teslalinux-apply-display 0755

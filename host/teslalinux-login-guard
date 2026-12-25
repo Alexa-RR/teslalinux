@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""teslalinux-login-guard: Waze's sign-in outlives the loss of its files.
+
+Waze keeps its sign-in in one EncryptedSharedPreferences file and the key for it in the Android
+keystore. When either is damaged or gone it starts signed out, and the driver has to sign in again
+with a phone. The car cuts the power whenever it likes, so a second copy of the two is kept beside
+the app's data directory (<data>-login/login.json, the app user's alone, written whole or not at all)
+and put back when the app would start without them.
+
+  teslalinux-login-guard start    before the app starts (teslalinux-atl): puts a lost sign-in back,
+                                  keeps a copy of a good one; one line about what it found goes to
+                                  <data>-login/log.txt (Settings > Device > Logs includes it)
+  teslalinux-login-guard changed  the app wrote its sign-in file (teslalinux-login-guard.path):
+                                  a new sign-in is copied; a sign-out in the app drops the copy
+
+What it goes by, without reading any secret: the file holds two keysets (themselves encrypted with
+the keystore key) and, while signed in, one entry per value.
+  entries                         signed in
+  the copy's keysets, no entries  signed out in the app, when seen happening ("changed")
+  no file, no key, unreadable, other keysets without entries (the app starts the file anew when it
+  cannot decrypt it), the copy's keysets under another key: lost
+"""
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+DATA = os.environ.get("ANDROID_APP_DATA_DIR", "/var/lib/tesla/android/waze").rstrip("/")
+PREFS = os.environ.get("LOGIN_GUARD_PREFS", "base.apk_/shared_prefs/com.waze.authentication.xml")
+KEY = os.environ.get("LOGIN_GUARD_KEY", "keystore/_androidx_security_master_key_")
+KEEP = os.environ.get("LOGIN_GUARD_DIR", DATA + "-login")
+COPY = os.path.join(KEEP, "login.json")
+LOG = os.path.join(KEEP, "log.txt")
+LOG_LINES = 300
+KEYSETS = ("__androidx_security_crypto_encrypted_prefs_key_keyset__",
+           "__androidx_security_crypto_encrypted_prefs_value_keyset__")
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, ValueError):
+        return None
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write(path, text, mode):
+    """The whole file or none of it, on the disk when this returns."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+    sync_dir(os.path.dirname(path))
+
+
+class Login:
+    """What a preferences file and a key file hold: keysets (None when not both there) and entries."""
+
+    def __init__(self, prefs, key):
+        self.prefs, self.key = prefs, key
+        self.keysets, self.entries, self.fault = None, 0, None
+        lines = (key or "").splitlines()
+        if key is None:
+            self.fault = "no key"
+        elif len(lines) < 2 or not lines[0].strip() or not lines[1].strip():
+            self.fault = "damaged key"
+        if prefs is None:
+            self.fault = "no file" + (", no key" if key is None else "")
+            return
+        try:
+            names = {e.get("name"): e.text for e in ET.fromstring(prefs)}
+        except ET.ParseError:
+            self.fault = "unreadable file (%d bytes)" % len(prefs)
+            return
+        if all(names.get(k) for k in KEYSETS):
+            self.keysets = tuple(names[k] for k in KEYSETS)
+        self.entries = sum(1 for n in names if n not in KEYSETS)
+        if not self.keysets and not self.fault:
+            self.fault = "no keysets"
+
+    @property
+    def good(self):
+        """signed in, as far as can be told without decrypting it"""
+        return self.fault is None and self.entries > 0
+
+    def __str__(self):
+        ident = lambda v: hashlib.sha256(v.encode()).hexdigest()[:6] if v else "-"  # noqa: E731
+        return "%d entries, keysets %s, key %s%s" % (self.entries, ident("".join(self.keysets or ())), ident(self.key),
+                                                     ", " + self.fault if self.fault else "")
+
+
+def current():
+    # as SharedPreferences reads it: the backup of a write that was cut short comes first
+    path = os.path.join(DATA, PREFS)
+    prefs = read(path + ".bak") if os.path.exists(path + ".bak") else read(path)
+    return Login(prefs, read(os.path.join(DATA, KEY)))
+
+
+def kept():
+    try:
+        with open(COPY, encoding="utf-8") as f:
+            v = json.load(f)
+        login = Login(v["prefs"], v["key"])
+        return login if login.good else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def keep(login):
+    os.makedirs(KEEP, mode=0o700, exist_ok=True)
+    os.chmod(KEEP, 0o700)
+    write(COPY, json.dumps({"prefs": login.prefs, "key": login.key, "at": int(time.time())}), 0o600)
+
+
+def drop():
+    try:
+        os.unlink(COPY)
+        sync_dir(KEEP)
+    except OSError:
+        pass
+
+
+def put_back(login):
+    """The key first: the file is worth nothing without it, and the key alone changes nothing."""
+    key, prefs = os.path.join(DATA, KEY), os.path.join(DATA, PREFS)
+    new = not os.path.isdir(os.path.dirname(key))
+    write(key, login.key, 0o600)
+    if new:
+        os.chmod(os.path.dirname(key), 0o700)
+    write(prefs, login.prefs, 0o660)
+    try:
+        os.unlink(prefs + ".bak")
+        sync_dir(os.path.dirname(prefs))
+    except OSError:
+        pass
+
+
+def lost(now, copy):
+    """Why the app would start signed out although it was signed in, or None."""
+    if now.fault:
+        return now.fault
+    if now.good:
+        # the keysets are encrypted with the key: the same ones under another key cannot be read any more
+        return "another key" if now.keysets == copy.keysets and now.key.splitlines()[1] != copy.key.splitlines()[1] else None
+    return "the app started its file anew" if now.keysets != copy.keysets else "the entries are gone"
+
+
+def note(text):
+    print("teslalinux-login-guard: " + text, file=sys.stderr)
+    try:
+        with open("/proc/uptime") as f:
+            up = " up %s s" % f.read().split(".")[0]
+    except OSError:
+        up = ""
+    lines = (read(LOG) or "").splitlines()[-(LOG_LINES - 1):]
+    lines.append("%s%s %s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), up, text))
+    os.makedirs(KEEP, mode=0o700, exist_ok=True)
+    tmp = LOG + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, LOG)
+
+
+def start():
+    now, copy = current(), kept()
+    if copy:
+        why = lost(now, copy)
+        if why:
+            put_back(copy)
+            note("start: sign-in lost (%s: %s), put back (%s)" % (why, now, copy))
+            return
+    if now.good:
+        if not copy or (copy.prefs, copy.key) != (now.prefs, now.key):
+            keep(now)
+        note("start: signed in (%s)" % now)
+    else:
+        note("start: not signed in (%s), no copy" % now)
+
+
+def changed():
+    # the write in progress: the app keeps the old file as .bak until the new one is on the disk
+    bak = os.path.join(DATA, PREFS) + ".bak"
+    for _ in range(50):
+        if not os.path.exists(bak):
+            break
+        time.sleep(0.1)
+    now, copy = current(), kept()
+    if now.good:
+        if not copy or (copy.prefs, copy.key) != (now.prefs, now.key):
+            keep(now)
+            if not copy or copy.keysets != now.keysets:
+                note("signed in (%s)" % now)
+    elif copy and not now.fault and now.keysets == copy.keysets:
+        drop()
+        note("signed out in the app (%s)" % now)
+    elif copy:
+        note("sign-in lost while the app runs (%s); it is put back at the next start" % now)
+
+
+def main(argv):
+    if argv == ["start"]:
+        start()
+    elif argv == ["changed"]:
+        changed()
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
