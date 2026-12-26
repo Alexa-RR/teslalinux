@@ -125,7 +125,7 @@ install -m 0644 "$HERE/etc/systemd/"*.service "$HERE/etc/systemd/"*.timer /etc/s
 systemctl disable --now teslalinux-tls.service 2>/dev/null || true
 rm -f /etc/systemd/system/teslalinux-tls.service
 install -d /usr/local/lib/teslalinux
-install -m 0644 "$REPO/services/gps/gps.py" "$REPO/services/audio/audio.py" "$REPO/services/api/api.py" "$REPO/services/api/tlprops.py" /usr/local/lib/teslalinux/
+install -m 0644 "$REPO/services/gps/gps.py" "$REPO/services/audio/audio.py" "$REPO/services/api/api.py" "$REPO/services/api/tlprops.py" "$REPO/services/api/sentrylogs.py" /usr/local/lib/teslalinux/
 # PalGate gates (docs/GATES.md): the service and its state directory, the service user's alone
 install -m 0644 "$REPO/services/gates/gates.py" "$REPO/services/gates/palgate.py" "$REPO/services/gates/tlqr.py" /usr/local/lib/teslalinux/
 install -d -m 0700 -o tesla -g tesla /var/lib/teslalinux/gates
