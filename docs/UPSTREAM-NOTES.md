@@ -313,7 +313,9 @@ Fields a page does not know are ignored; a field may be missing when the app doe
 
 A node that starts the app's own login (Waze: the account page's log in or switch account row)
 carries `"login":true` and `"flow":"login"|"switch"` (the `start` below it opens): the page opens
-the login flow below instead of sending `activate`.
+the login flow below instead of sending `activate`. `switch` logs out at once, so the page starts a
+logged-in driver's row with `login`, which only reports the account, and asks before it sends
+`switch` or `logout`.
 
 ### The app's login (same channel)
 

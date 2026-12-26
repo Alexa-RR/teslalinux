@@ -15,6 +15,21 @@ version's.
 
 ## [Unreleased]
 
+### All of Waze's settings in the car
+
+*Car mode. Settings > Waze > Waze's settings.*
+
+- Every setting of Waze's phone app is now in our settings page, with Waze's own icons and words,
+  and Settings search finds them. Before, only the few Waze offers in a car were there.
+- Change Waze's voice and your car icon, add and remove toll and HOV passes, and remove recent
+  locations.
+- Log in to Waze with your email and the code it sends you, while parked. Switching accounts and
+  logging out ask first.
+- Waze's web pages (terms, privacy, invite a friend) show a code to open them on your phone.
+- A few settings still need Phone mode and say so: notifications, calendars, navigation history and
+  deleting the account.
+- Needs Waze 5.29.0. With other versions the page shows Waze's car settings, as before.
+
 ### Platform
 
 *Grok's MCP endpoint runs on the official MCP Python SDK, and loads only when Grok is turned on.*

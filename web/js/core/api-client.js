@@ -149,6 +149,11 @@
       return this._fetchJson(this.apiBaseUrl + "/phoneLink");
     }
 
+    // teslalinux: a web address as a QR code for a phone's camera: {qr: SVG or null}
+    fetchQr(text) {
+      return this._fetchJson(this.apiBaseUrl + "/qr?text=" + encodeURIComponent(text));
+    }
+
     // teslalinux: the networks the backup Wi-Fi card sees (a scan takes a few seconds)
     scanWifi() {
       return this._fetchJson(this.apiBaseUrl + "/wifiScan");

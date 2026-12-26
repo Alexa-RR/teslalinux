@@ -257,9 +257,24 @@ Changes from upstream:
   sizes the panels drawn here: the renderer lays them out at `surface.dpi` times that factor (both
   looks size everything from that density), redrawn at once, and the map area they leave free goes
   to the app again. Kept by this browser only; the app's map is not affected.
-  "Waze's settings" (Settings > Waze, the last group, while the car interface runs): the app's own
-  car settings drawn by the settings page (`js/carapp/carapp-settings-view.js`, new, one
-  `<script defer>` line). `carapp-controller.js` `openAppSettings` taps the app's settings action,
+* Settings > Waze > Waze's settings uses the app's full settings tree when available
+  (`js/carapp/carapp-settings-tree.js`, `test.html?view=settingstree`), including Settings search,
+  except for Waze's audio player. Lists with more than eight choices open in a searchable
+  picker, so the languages don't fill the General page; a long list of pictures (the car icons)
+  is a grid. A choice the app downloads first (a voice, a car icon) stays pending until it is the
+  app's. Pages draw 60 rows at a time, because Waze lists over a thousand passes, and Settings
+  search shows the best 40 matches. Changes that take something away ask first, in the app's
+  words (`confirmOff`, `confirm`). The app's web pages open on a phone, by a QR code from
+  `GET /api/qr`. The car templates are under Car settings and are the fallback on older runtimes.
+  To replay a local capture, open `js/carapp/test.html?view=settingstree&tree=live&layout=car`
+  and select both `settings-tree.json` and `settings-icons.json`. The harness also accepts
+  these files served beside `test.html`. Changes in the harness stay in memory.
+  While parked, the app's login rows open its email and verification code flow in the same
+  sheet (`js/carapp/carapp-login.js`); Waze handles the account and the session. The page asks
+  before it logs out or switches the account, because the app does either at once: every login
+  row therefore starts the flow as `login`, which only shows the account of a logged-in driver.
+  The car settings are drawn by `js/carapp/carapp-settings-view.js`.
+  `carapp-controller.js` `openAppSettings` taps the app's settings action,
   found by its icon's resource name (`resName` from the car-app host), and while the page shows
   them keeps the app's settings screens off the map: a template whose screen stack
   (`templateInfosForScreenStack`) lies above the map's is handed to the view. The view draws the

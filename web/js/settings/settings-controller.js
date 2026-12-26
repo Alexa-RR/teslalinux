@@ -9,6 +9,7 @@
 
   const APP_WORDS = { active: "Running", activating: "Starting", restarting: "Restarting", inactive: "Stopped", failed: "Stopped after an error" };
   const appWord = (s) => APP_WORDS[s] || "Unknown";
+  const MAX_RESULTS = 40; // of Settings search
 
   // Settings on a phone (phone.html) leaves these out: the car interface's look and its day and night
   // are kept by the car's browser (js/carapp), typing while driving and Waze's own settings go through
@@ -294,6 +295,9 @@
      * its map is its screen again, js/carapp/carapp-controller.js closeAppSettings).
      */
     onHidden() {
+      this._closeSearch();
+      this._treeView?.destroy();
+      this._treeView = null;
       const car = global.TLCarApp;
       if (car && car.closeAppSettings) car.closeAppSettings();
     }
@@ -526,6 +530,19 @@
       const input = doc.getElementById("settings-search-input");
       const clear = doc.getElementById("settings-search-clear");
       if (input) {
+        if (!this.phone) {
+          const typing = () => {
+            const car = global.TLCarApp;
+            input.disabled = Boolean(car?.mode === "car" && car.restrictions?.noKeyboard);
+            if (input.disabled) {
+              input.value = "";
+              this._closeSearch();
+              box?.classList.remove("has-text");
+            }
+          };
+          global.addEventListener("teslalinux-carapp-restrictions", typing);
+          typing();
+        }
         input.addEventListener("input", () => this._runSearch(input.value));
         input.addEventListener("keydown", (e) => {
           if (e.key === "Escape") {
@@ -2642,11 +2659,17 @@
 
       if (isCar && car && car.getLook) out.push(UI.group("While driving", [this._typingWhileDrivingRow(car)]));
       if (isCar && this.phone) out.push(UI.warnbox("Typing while driving and Waze's own settings are changed on the car's screen.", "info_outline"));
-      // Waze's own car settings, drawn from its settings screens (js/carapp/carapp-settings-view.js):
-      // only while the car interface runs (its channel is there), not while Car is only staged
-      if (isCar && car && car.mode === "car" && car.openAppSettings && global.TLCarAppSettingsView) {
-        const view = new global.TLCarAppSettingsView(car, { onMap: () => this.onClose && this.onClose() });
-        out.push(view.element());
+      // Only the running Car interface has the channel. Keep the view across section redraws.
+      if (token !== this._renderToken || this.page.hidden) return out;
+      if (!this.phone && isCar && car?.mode === "car" && car.openAppSettings && global.TLCarAppSettingsView) {
+        const opts = { onMap: () => this.onClose && this.onClose(), qr: (text) => this.apiClient.fetchQr(text) };
+        if (car.watchSettingsTree && global.TLCarAppSettingsTree) {
+          if (!this._treeView) this._treeView = new global.TLCarAppSettingsTree(car, opts);
+          out.push(this._treeView.el);
+        } else out.push(new global.TLCarAppSettingsView(car, opts).element());
+      } else if (this._treeView) {
+        this._treeView.destroy();
+        this._treeView = null;
       }
       return out;
     }
@@ -3597,6 +3620,8 @@
     // ------------------------------------------------------------------ search
 
     _closeSearch() {
+      this._stopTreeSearch?.();
+      this._stopTreeSearch = null;
       if (this._results) {
         this._results.remove();
         this._results = null;
@@ -3619,16 +3644,36 @@
         return;
       }
       const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-      const hits = this.index
+      // Searching from another section opens just the tree, never the app's car screens.
+      const car = global.TLCarApp;
+      const Tree = global.TLCarAppSettingsTree;
+      const tree = !this.phone && Tree && car?.mode === "car" && this._ifaceNow() === "car" &&
+        car.watchSettingsTree && !this._treeView?.legacy && !car.restrictions?.noKeyboard;
+      if (tree && !this._stopTreeSearch) {
+        this._stopTreeSearch = car.watchSettingsTree((m) => {
+          if (m?.type !== "settingsResult" && this._results) this._runSearch(this._searchInput.value);
+        });
+      }
+      const extra = tree ? Tree.search(car).map((x) => ["waze.appsettings", "waze", x.title, x.keys, null, x]) : [];
+      let hits = this.index
         .filter((x) => this.sections.some((s) => s.id === x[1]) && this._searchable(x[0]))
-        .map(([id, sec, title, keys]) => {
+        .concat(extra)
+        .map(([id, sec, title, keys, , node]) => {
           const hay = (title + " " + keys).toLowerCase();
           if (!words.every((w) => hay.includes(w))) return null;
           const t = title.toLowerCase();
-          return { id, sec, title, score: t.startsWith(words[0]) ? 0 : t.includes(words[0]) ? 1 : 2 };
+          return { id, sec, title, node, score: t.startsWith(words[0]) ? 0 : t.includes(words[0]) ? 1 : 2 };
         })
         .filter(Boolean)
         .sort((a, b) => a.score - b.score);
+      const restrictions = tree && car.restrictions;
+      if (restrictions?.active && restrictions.maxItems > 0) {
+        let remaining = restrictions.maxItems;
+        hits = hits.filter((x) => !x.node || remaining-- > 0);
+      }
+      // Waze alone has over a thousand (every toll pass, every voice): the best ones first
+      const over = hits.length - MAX_RESULTS;
+      hits = hits.slice(0, MAX_RESULTS);
       if (!this._results) {
         this._results = h("div", { class: "results", role: "listbox", "aria-label": "Search results" });
         this.page.append(this._results);
@@ -3646,23 +3691,26 @@
               return h(
                 "button",
                 {
-                  class: "result",
+                  class: x.node ? "result waze-result" : "result",
                   type: "button",
                   role: "option",
                   onclick: () => {
                     this._searchInput.value = "";
                     if (box) box.classList.remove("has-text");
                     this._searchInput.blur();
-                    this.setActiveSection(x.sec, x.id);
+                    this.setActiveSection(x.sec, x.id).then(() => {
+                      if (x.node) this._treeView?.reveal(x.node.path);
+                    });
                   },
                 },
-                icon(sec.icon),
-                h("div", null, h("div", { class: "result-title" }, mark(x.title)), h("div", { class: "result-path" }, sec.title)),
+                x.node?.icon ? h("img", { class: "waze-app-icon", src: x.node.icon, alt: "" }) : icon(sec.icon),
+                h("div", null, h("div", { class: "result-title", dir: "auto" }, mark(x.title)), h("div", { class: "result-path" }, x.node?.trail || sec.title)),
                 icon("chevron_right", "flip"),
               );
             })
           : h("p", { class: "results-empty" }, "No setting matches “" + q + "”. Try a word like sound, map, Wi-Fi or update."),
       );
+      if (over > 0) this._results.append(h("p", { class: "results-empty" }, over + " more. Keep typing to narrow the list."));
     }
 
     // ------------------------------------------------------------------ display state

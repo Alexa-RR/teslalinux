@@ -2062,6 +2062,7 @@
 #page-settings .results-empty {
   padding: 30px 0;
   color: var(--ink-2);
+  overflow-wrap: anywhere;
 }
 
 #page-settings .flash {
@@ -2231,7 +2232,10 @@
     inset-inline: 8px;
     width: auto;
     z-index: 2;
+    background: var(--raised);
   }
+
+  #page-settings .search.has-text input { padding-inline-end: 54px; }
 
   #page-settings .bar-state {
     display: none !important;
@@ -2434,6 +2438,199 @@
   font-size: 17px;
   line-height: 1.45;
   white-space: pre-line;
+}
+
+/* The app's whole settings tree. The fixed header stays where the driver tapped Back,
+   even on pages with a filter or the car's keyboard open. */
+#page-settings .waze-result {
+  width: calc(100% + 24px);
+  border-radius: 0;
+  overflow-wrap: anywhere;
+}
+#page-settings .waze-result .result-path { margin-top: 3px; color: var(--ink-2); font-size: 14px; }
+#page-settings .waze-result .waze-app-icon { object-fit: contain; }
+#page-settings .waze-result:focus-visible { outline-offset: -3px; }
+#page-settings .waze-result:focus-visible,
+#page-settings .waze-tree :focus-visible,
+#page-settings .waze-tree .toggle input:focus-visible + .toggle-track { outline-color: var(--blue-ink); }
+#page-settings[data-theme="night"]:not(.in-car) .waze-tree .btn--primary {
+  background: color-mix(in srgb, var(--blue) 75%, var(--page));
+}
+#page-settings .waze-tree.sheet {
+  outline: none;
+  top: calc(var(--tree-top, 0px) + min(var(--bar-h) + 6px, max(0px, var(--tree-height, 100vh) - 360px)));
+  bottom: calc(100vh - var(--tree-height, 100vh) - var(--tree-top, 0px) + 10px);
+}
+#page-settings .waze-tree .sheet-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-inline: 8px;
+  gap: 14px;
+}
+#page-settings .waze-tree .sheet-head .btn:first-child { width: auto; padding-inline: 6px 12px; }
+#page-settings .waze-tree .sheet-head h2 { padding: 0; text-align: start; overflow-wrap: anywhere; }
+#page-settings .waze-tree .sheet-head small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#page-settings .waze-tree .sheet-body { overscroll-behavior: contain; scroll-padding-block: 6px; }
+#page-settings .waze-tree .sheet-body:has(.pick-filter) { scroll-padding-top: 83px; }
+#page-settings .waze-tree .pick-filter + .row-status:not(:empty) {
+  position: sticky;
+  top: 61px;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: 6px;
+}
+#page-settings .waze-tree .sheet-foot { flex: none; }
+#page-settings .waze-tree .row-name,
+#page-settings .waze-tree .row-detail,
+#page-settings .waze-tree .waze-app-pick-text { overflow-wrap: anywhere; min-width: 0; }
+#page-settings .waze-tree .tree-picture .row-detail { padding-inline-start: 42px; }
+#page-settings .waze-tree .row-value { font-size: 14px; }
+#page-settings .waze-tree .row--dim > .row-main { opacity: 1; color: var(--ink-2); }
+#page-settings .waze-tree .row--dim > .row-control { opacity: 0.8; }
+#page-settings .waze-tree .row-status { overflow-wrap: anywhere; }
+#page-settings .waze-tree .row-status .link { flex: none; }
+#page-settings .waze-tree .row-status.is-err,
+#page-settings .waze-tree .field-err,
+#page-settings .waze-tree .btn--danger { color: color-mix(in srgb, var(--red) 75%, var(--ink)); }
+#page-settings .waze-tree .group-note, #page-settings .waze-tree .field-help { color: var(--ink-2); }
+#page-settings .waze-tree .waze-app-message { overflow-wrap: anywhere; }
+#page-settings .waze-tree .waze-app-row + .waze-app-message {
+  color: var(--ink-2);
+  font-size: 15px;
+  margin: 0 0 16px;
+  padding-inline-start: calc(var(--tree-switch-indent, 0px) + var(--tree-icon-indent, 0px));
+}
+#page-settings .waze-tree .tree-picture + .waze-app-message { --tree-icon-indent: 42px; }
+#page-settings .waze-tree .row-tap { min-height: 48px; max-width: min(180px, 38vw); }
+#page-settings .waze-tree .row-tap span:first-child { white-space: normal; overflow-wrap: anywhere; }
+#page-settings .waze-tree .row-tap .icon { flex: none; }
+#page-settings .waze-tree .row-control > .waze-app-list { width: 100%; }
+#page-settings .waze-tree .pick { padding-block: 8px; border-radius: 0; }
+#page-settings .waze-tree .pick .icon { flex: 0 0 24px; color: var(--blue-ink); }
+#page-settings .waze-tree .waze-app-pick-text { justify-items: start; }
+#page-settings .waze-tree .pick:focus-visible, #page-settings .tree-cards .tile:focus-visible { outline-offset: -3px; }
+#page-settings .waze-tree .pick small { color: var(--ink-2); }
+#page-settings .waze-tree .row-control > .waze-app-list .pick { min-height: 56px; padding-inline-start: 0; }
+#page-settings .waze-tree .row-control .pick .waze-app-icon { width: 40px; height: 40px; }
+#page-settings .waze-tree .pick:disabled,
+#page-settings .waze-tree .tile:disabled { opacity: 0.6; }
+#page-settings .waze-tree .pick[aria-checked="true"]:disabled,
+#page-settings .waze-tree .tile[aria-checked="true"]:disabled { opacity: 1; }
+#page-settings .waze-tree .waze-app-icon { object-fit: contain; }
+#page-settings .waze-tree .tree-avatar { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; }
+#page-settings .waze-tree .tree-separator { height: 14px; }
+#page-settings .waze-tree .tree-cards {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  padding: 3px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+#page-settings .tree-cards .tile { flex: 0 0 140px; min-width: 0; scroll-snap-align: start; overflow-wrap: anywhere; }
+#page-settings .tree-cards .waze-app-icon { width: 100%; height: 78px; }
+#page-settings .waze-tree .waze-app-sub { color: var(--ink-2); }
+#page-settings .waze-tree .waze-app-wait { color: var(--ink-2); }
+/* Waze's car icons: chosen by their picture, four or so in a row */
+#page-settings .waze-tree .tree-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
+  gap: 10px;
+}
+#page-settings .tree-grid .tile { align-content: start; justify-items: center; min-height: 124px; padding: 12px 6px 10px; }
+#page-settings .tree-grid .waze-app-icon { width: 64px; height: 64px; }
+#page-settings .tree-grid .tile-name { justify-content: center; text-align: center; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+#page-settings .tree-grid .tick { position: absolute; top: 6px; inset-inline-end: 6px; }
+#page-settings .waze-tree .tile .tick { color: var(--blue-ink); }
+#page-settings .waze-tree .tile .spin.tick { width: 18px; height: 18px; color: inherit; }
+#page-settings .waze-tree .tree-grid .tile:focus-visible { outline-offset: -3px; }
+#page-settings .waze-tree .tree-grid > :not(.tile) { grid-column: 1 / -1; }
+#page-settings .waze-tree .pick .spin { margin-inline: 3px; }
+#page-settings .waze-tree .tree-end { height: 1px; }
+#page-settings .waze-tree .tree-actions { display: flex; align-items: center; gap: 4px; }
+#page-settings .waze-tree .tree-actions .btn { min-width: 0; min-height: 52px; padding-inline: 14px; font-size: 16px; font-weight: 600; color: var(--blue-ink); }
+/* the app's question before something is taken away: over the sheet, whose rows wait under it */
+#page-settings .tree-ask {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
+  border-radius: inherit;
+  background: var(--scrim);
+  animation: st-fade 0.14s ease-out;
+}
+#page-settings .tree-ask-box {
+  width: min(400px, 100%);
+  padding: 22px 20px 18px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  overflow-wrap: anywhere;
+}
+#page-settings .tree-ask-box h3 { margin: 0; font-size: 20px; line-height: 1.3; }
+#page-settings .tree-ask-box p { margin: 8px 0 0; color: var(--ink-2); font-size: 16.5px; line-height: 1.45; }
+#page-settings .tree-ask-foot { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+#page-settings .tree-ask-foot .btn { flex: 1 1 130px; min-height: 60px; padding-inline: 14px; white-space: normal; }
+#page-settings .tree-ask-foot .btn--danger { background: var(--red-soft); color: color-mix(in srgb, var(--red) 75%, var(--ink)); }
+/* a page of Waze's for the driver's phone */
+#page-settings .waze-tree .tree-link { display: grid; justify-items: center; gap: 14px; padding: 10px 0; text-align: center; }
+#page-settings .waze-tree .tree-link .phone-link-qr { display: grid; place-items: center; width: 212px; height: 212px; margin: 0; }
+#page-settings .waze-tree .tree-link p { margin: 0; max-width: 36ch; overflow-wrap: anywhere; }
+#page-settings .waze-tree .tree-link-lead { font-size: 18px; line-height: 1.4; }
+#page-settings .waze-tree .tree-link-url, #page-settings .waze-tree .tree-link-text { color: var(--ink-2); font-size: 16px; line-height: 1.45; }
+#page-settings .waze-login .login-notice { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--blue-soft); font-size: 16px; }
+#page-settings .waze-tree > .group-body > .pick-filter { margin: 0; top: 0; padding-inline: 0; }
+#page-settings .waze-tree .pick-filter input:focus,
+#page-settings .waze-tree .field input:focus { box-shadow: inset 0 0 0 2px var(--blue-ink); }
+#page-settings .waze-tree .pick-filter input::placeholder { color: var(--ink-2); opacity: 1; }
+#page-settings .waze-tree .field input { width: 100%; min-width: 0; }
+#page-settings .waze-login { display: grid; gap: 12px; overflow-wrap: anywhere; }
+#page-settings .waze-login .field, #page-settings .waze-login h3 { margin: 0; }
+#page-settings .waze-login .field > span { color: var(--ink-2); font-size: 15px; }
+#page-settings .waze-login > small { color: var(--ink-2); font-size: 14px; }
+#page-settings .waze-login .field input[inputmode="numeric"] {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.22em;
+  text-align: center;
+}
+#page-settings .waze-login .field-err { font-size: 16px; }
+#page-settings .login-links, #page-settings .login-progress { display: flex; align-items: center; gap: 10px; }
+#page-settings .login-links { flex-wrap: wrap; justify-content: space-between; }
+#page-settings .login-links .btn { padding-inline: 10px; color: var(--blue-ink); min-height: 52px; }
+#page-settings .login-links .btn:disabled { color: var(--ink-2); opacity: 1; }
+#page-settings .login-foot { flex-wrap: wrap; max-height: 42%; overflow-y: auto; }
+#page-settings .login-foot .btn, #page-settings .waze-login .btn { white-space: normal; overflow-wrap: anywhere; }
+#page-settings .login-progress { margin-inline-end: auto; color: var(--ink-2); font-size: 15px; }
+@media (max-width: 600px) {
+  #page-settings .waze-tree.sheet { top: var(--tree-top, 0px); bottom: auto; height: var(--tree-height, 100vh); }
+  #page-settings .waze-tree .sheet-head small span { display: none; }
+  #page-settings .waze-tree .sheet-head { gap: 6px; }
+  #page-settings .waze-tree .sheet-head .btn:last-child { width: 48px; }
+  #page-settings .waze-tree .row-control:has(.row-value) { margin-top: 4px; }
+  #page-settings .waze-tree .tree-picture .row-control:has(.row-value) { padding-inline-start: 42px; }
+  #page-settings .waze-tree .slider-wrap { min-width: 0; }
+  #page-settings:not(.in-car) .waze-tree .row:has(> .row-control > .toggle) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline-end: 6px;
+    column-gap: 8px;
+  }
+  #page-settings:not(.in-car) .waze-tree .row > .row-control:has(> .toggle) { position: static; margin: 0; }
+  #page-settings .waze-tree .row:has(> .row-control > .row-tap) { grid-template-columns: minmax(0, 1fr) auto; }
+  #page-settings .waze-tree .row > .row-control:has(> .row-tap) { margin: 0; }
+  #page-settings .waze-tree .row:has(> .row-control > :is(.tree-actions, .btn)) { grid-template-columns: minmax(0, 1fr) auto; }
+  #page-settings .waze-tree .row > .row-control:has(> :is(.tree-actions, .btn)) { margin: 0; padding: 0; }
 }
 
 /* teslalinux: Settings on your phone (Connections > Your phone): the steps, each with its QR code

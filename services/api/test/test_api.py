@@ -288,6 +288,16 @@ class Upstream(unittest.TestCase):
         self.assertEqual(api.wifi_qr_text("Open", ""), "WIFI:T:nopass;S:Open;;")
         self.assertEqual(api.phone_link_state("172.16.0.9")["wifiQr"], tlqr.svg("WIFI:T:WPA;S:Teslalinux;P:changeit;;", module=6))
 
+    def test_qr(self):
+        sys.path.insert(0, os.path.join(REPO, "services", "gates"))
+        import tlqr
+        url = "https://www.waze.com/ul?utm_source=waze_app&utm_campaign=share_waze"
+        code, _hdr, body = call("qr?text=" + urllib.parse.quote(url, safe=""))
+        self.assertEqual((code, json.loads(body)["qr"]), (200, tlqr.svg(url, module=6)))
+        self.assertIsNone(json.loads(call("qr?text=" + "x" * 300)[2])["qr"])  # longer than the encoder takes
+        self.assertEqual(call("qr")[0], 400)
+        self.assertEqual(call("qr", "POST", "x")[0], 404)  # read only
+
     def test_updater_absent(self):
         self.assertEqual(call("openUpdater")[0], 501)
 

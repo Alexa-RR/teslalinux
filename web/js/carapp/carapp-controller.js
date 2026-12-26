@@ -169,6 +169,43 @@
       this.appSettings = null;
       // the settings page's listener while it waits for the app to offer its settings action again
       this.appSettingsWaiting = null;
+      this.settingsTree = null;
+      this.treeListeners = new Set();
+      this.treeSeq = 0;
+    }
+
+    // The Waze section and Settings search share one subscription. An old host ignores open.
+    watchSettingsTree(listener) {
+      this.treeListeners.add(listener);
+      if (this.treeListeners.size === 1) this.requestSettingsTree();
+      return () => {
+        if (!this.treeListeners.delete(listener) || this.treeListeners.size) return;
+        clearTimeout(this.treeTimer);
+        this.send({ type: "settingsTree", op: "close" });
+        this.settingsTree = null;
+      };
+    }
+
+    requestSettingsTree() {
+      if (!this.settingsTree?.root) {
+        this.settingsTree = null;
+        this.waitForSettingsTree(3000);
+      }
+      this.send({ type: "settingsTree", op: "open" });
+    }
+
+    waitForSettingsTree(ms) {
+      clearTimeout(this.treeTimer);
+      this.treeTimer = setTimeout(() => {
+        this.send({ type: "settingsTree", op: "close" });
+        this.onMessage({ type: "settingsTree", available: false, reason: "noAnswer" });
+      }, ms);
+    }
+
+    changeSetting(path, change) {
+      const seq = ++this.treeSeq;
+      this.send({ type: "settingsChange", seq, path, ...change });
+      return seq;
     }
 
     // ---- the app's own settings, drawn by the settings page (carapp-settings-view.js) ----------
@@ -628,7 +665,13 @@
       new ResizeObserver(() => this.fit()).observe(displayRoot);
       // the page closed or left (not merely hidden: the driver can come back to it) with the app's
       // settings open
-      global.addEventListener("pagehide", () => this.abandonAppSettings());
+      global.addEventListener("pagehide", () => {
+        this.abandonAppSettings();
+        if (this.treeListeners.size) this.send({ type: "settingsTree", op: "close" });
+      });
+      global.addEventListener("pageshow", (e) => {
+        if (e.persisted && this.treeListeners.size) this.requestSettingsTree();
+      });
       this.connect();
     }
 
@@ -650,12 +693,16 @@
       this.socket = ws;
       // the driver's day or night (the host starts on "auto", the sun, after each app start)
       ws.onopen = () => {
+        if (this.treeListeners.size) this.requestSettingsTree();
         if (this.dayNight !== "auto") this.send({ type: "dayNight", mode: this.dayNight });
         if (this.mapSharpness !== "full") this.send({ type: "renderScale", scale: MAP_SHARPNESS_SCALES[this.mapSharpness] });
       };
       ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
       ws.onclose = () => {
         if (this.socket === ws) this.socket = null;
+        clearTimeout(this.treeTimer);
+        this.settingsTree = null;
+        for (const listener of this.treeListeners) listener(null);
         // the host went (the app restarting): its screens with it
         const s = this.appSettings;
         if (s) {
@@ -707,6 +754,26 @@
 
     onMessage(m) {
       switch (m.type) {
+        case "appLogin":
+          // Only the open login sheet receives account details. Never cache them with the tree.
+          this.loginListener?.(m);
+          break;
+        case "settingsTree":
+          if (!this.treeListeners.size || this.settingsTree?.reason === "noAnswer") break;
+          if (m.available && m.pending) {
+            // The host answered. Give the app time to build its first tree, just once.
+            if (this.settingsTree) break;
+            this.waitForSettingsTree(30000);
+          } else {
+            if (m.available && this.settingsTree?.root && m.rev <= this.settingsTree.rev) break;
+            clearTimeout(this.treeTimer);
+          }
+          this.settingsTree = m;
+          for (const listener of this.treeListeners) listener(m);
+          break;
+        case "settingsResult":
+          for (const listener of this.treeListeners) listener(m);
+          break;
         case "surface": {
           // the panels are laid out at the display's density (dpi); the app's map may be drawn at
           // another (mapDpi, the map size): only a new size or display density needs new tokens
@@ -792,6 +859,8 @@
           // the car's driving restrictions (state): lists capped, typing off while moving (unless
           // the car is in the passenger restriction mode: Settings > Waze > Typing while driving)
           this.restrictions = m;
+          global.dispatchEvent(new CustomEvent("teslalinux-carapp-restrictions"));
+          for (const listener of this.treeListeners) listener(m);
           if (this.renderer) this.renderer.setRestrictions(m);
           if (this.modeWaiters && this.modeWaiters.length) {
             const done = this.modeWaiters.filter((w) => w.mode === m.mode);

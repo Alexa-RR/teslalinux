@@ -110,6 +110,9 @@ The settings page's Status, Network and System update sections (new routes only)
                           AP_SUBNET), which knew the password to get there; elsewhere (the backup
                           Wi-Fi's network, no header) it is null. Both null without
                           services/gates/tlqr.py. The password is never in the answer as text
+* GET  /api/qr?text=T     T, a web address the page shows for a phone to open (up to 213 bytes), as an SVG
+                          QR code: {"qr": SVG}, null when it is longer or without services/gates/tlqr.py;
+                          400 without a text
   POST /api/network's "wifi": {enabled, prefer: "lte"|"wifi", add: {ssid, psk, hidden, open}, remove}: the
                           backup Wi-Fi (a second card joins a saved network; host/teslalinux-uplink routes
                           through it when LTE has no internet); /api/status's "failover" is that daemon's state.
@@ -308,7 +311,8 @@ DISPLAY_FIELDS = (("width", tp.VD_WIDTH), ("height", tp.VD_HEIGHT), ("density", 
 REAR_DISPLAY_FIELDS = ("isRearDisplayEnabled", "isRearDisplayPrioritised")
 ROUTES_GET = {"configuration", "displayState", "deviceInfo", "health", "openUpdater", "certificate", "appState",
               "appUpdate", "locale", "keyboard", "appInterface", "status", "network", "systemUpdate", "wifiScan",
-              "gpuSpeed", "audioOutput", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsFile", "logsSend", "diagnostics", "phoneLink"}
+              "gpuSpeed", "audioOutput", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsFile", "logsSend", "diagnostics", "phoneLink",
+              "qr"}
 ROUTES_POST = set(TEXT_ROUTES) | {"displayState", "appRestart", "appUpdateSettings", "appUpdateCheck", "appUpdateUpload",
                                   "locale", "keyboard", "appInterface", "network", "systemUpdate", "gpuSpeed",
                                   "audioOutput", "audioTest", "carLink", "releaseUpdate", "wifiConnect", "logs", "logsSend", "diagnostics"}
@@ -2598,6 +2602,16 @@ def phone_link_state(client_ip):
     return {"url": url, "ssid": ssid, "qr": qr, "wifiQr": wifi_qr}
 
 
+def qr_state(text):
+    """GET /api/qr: a web address the page shows for a phone to open, as a QR code (null when it is too
+    long for the encoder or the encoder is not there: the page shows the address as text)"""
+    try:
+        import tlqr
+        return {"qr": tlqr.svg(text, module=6)}
+    except (ImportError, ValueError):
+        return {"qr": None}
+
+
 def certificate_state():
     try:
         with open(CERT_STATE) as f:
@@ -2805,6 +2819,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(wifi_scan())
         if route == "phoneLink":
             return self._json(phone_link_state(self.headers.get("X-Real-IP")))
+        if route == "qr":
+            q = urllib.parse.parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
+            text = (q.get("text") or [""])[0]
+            if not text:
+                return self._send(400, b"no text", "text/plain")
+            return self._json(qr_state(text))
         if route == "wifiConnect":
             return self._json(wifi_connect_state())
         if route == "systemUpdate":

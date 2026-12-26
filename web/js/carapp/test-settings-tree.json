@@ -1,0 +1,954 @@
+{
+  "icons": {
+    "1": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA6UlEQVR4nO3VQQ6CQBBEUa7hHT2u99GVCUFFZvpXVRuphC39X2JwWc693+V6u6+fdM/utrFHn3T3dHgcQoXbIapwC8QVL0G441FEKh5BpONLiHR0CUEdfc6OIONJRCzeilDFU4hovBzhiCcQ8XgJwh1fRSAAahEAPStAtWlAh/gSokv8KOL/AG1/Ql0Qtq+QAjF6//wjoxCzdzFABVG5+QJwI/D4KmAEUb3zEeBASOMJwB6CePdXgAphi6cAawT1vsMAEhGJ74aYiu+CKMWnEUh8CoHGuxGSeAdEHq6C2MMpSLp7dz8Vm9wDS9zpYeaN2KYAAAAASUVORK5CYII=",
+    "2": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAxklEQVR4nO3UQQ7CMAxE0e56cBYcu2wBhSjJ2P5O8UhZtvqvUnoctfbO5+N6P3RPd9+xo4fuXg7HIVbh4RCv8BBIVLwLIjreFEHFmyDoeAlBR0sIOlZG0KESgI6UEXSgBKDjZMToC7wmAWa+AA1oIgpQgH8GzDyYBfCBKEABRMD2l7gABSjAHIIGNONXfqfU+QnYAdGNvwUgM2Io/haAjIip+GyIpfgsCCmeRpjEUwjT+GiES3wExD3cCxIebgWhu7vbKpbcC8rUeOL5vLL1AAAAAElFTkSuQmCC",
+    "3": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA10lEQVR4nO3U2Q2DMBREUWpNJXSYksIvWTDEsxnrjeRffA8SLEvt99bH87U/6Z7mPmOvnnR3d3gcwgq3Q1ThFogrXoJwx1MRqXgKIh0PIdLRECIdCyPSoRAgHQkj0oEQgHXJ0eQIVTgbEo2XIZzxDAQNgK4ACIA1GJB6+wjgDVGAAhA+5LsB6jc6DQBBIHdSAT0I9L4vgBMhiWcAziCs5x8CmAjVacZPARgZcSl+CsCIiL/iR0N0xY+CgOLTCEp8CkGNdyMk8Q6IPFwFsYezIOnu5m4Vm9wGel0Dj7NctpwAAAAASUVORK5CYII=",
+    "4": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA60lEQVR4nO3UQQ6DMAxEUe7Wg/TgPQxdVUJpEmLPTEwij8QO4f82HEeuvrNYdE93n/frvD6tle9Fd/+FWwFhkFaIFzANcheAAqSQ0eMMAB1hOcwC0BDWo0wAjPAcZAPcCO8xBcCMQA6pACbE0gD0iBIwhFgawDigBnQRSwNYH58BqCISkAAQ0Lz60C0d/1sCorcPYEXEfr/RBCQABDARakA1fgsAC6EEdOO3ADAQKsBQ/BYAFKEAmOJRBBvgikcQTAAU70WwAJR4D4IBoMZbEShAEm+BeAHy8FGIFTA9/A4yCoju7q6Mj+557L5/524vikUu1gAAAABJRU5ErkJggg==",
+    "5": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA10lEQVR4nO3UWw6DMAxEUdbBurvM7oF+VaqqKjj2PAzNSPnmHlDYtrXfez724/O4e4b7jo0ed3c63A5BhcshrHAJRBVPQajjoQhXPAThji8h3NElhDu2jEA98D0pAPnG0IAQAh0v/QqseBni0gB2PB2xAIF4JAIOmN0COOPhiL8GVGcFoGa7B05A+S+E3gI44zOI+wGiCPbS8RGAamnAGaIDYBg/excc5xTQGRGKvwWgI2IqvhsiFd8FUYp3IyDxLgQ0Xo2gxCsg9HAWRB6Ogri7h7tUrHMvhfnWWkM7LloAAAAASUVORK5CYII=",
+    "6": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAABGklEQVR4nO3UQQ7CMAwF0Z6RI3AIrg9iV9E0cfzHdipqqVtnXhvYtnva83i+3vunuqc7v7HWp7rbHV4OocLTIVHhKZCs+BBEdjyKqIpHENXxEqI6WkKMln2HDrTsRAEkwroPuzr7oeKtu3CAgvDskeNbB3sQyg4ZoAaoL0COV0KIr9dEUPe4F0TFowBrGBmPA0aBdHwI4Cw0Iv4AIBZaEeRZIYAegj7nBixzhS7/I/77v1FLII3AADNhJAIBeIIoxAEwi1BCVEQzfgZAvEVlxynAiiCugHdPN94D8MZ7dw0BFgQVP7vPFG8FUPEzO80A61XKfKbiV0O44ldBSPHVCCS+CoHGZyNC4jMg4eFRkPRwClLd3Z1LxVbOB4256zutW3y5AAAAAElFTkSuQmCC"
+  },
+  "qr": {
+    "https://www.example.org/legal/terms": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 37 37\" width=\"222\" height=\"222\" shape-rendering=\"crispEdges\"><rect width=\"37\" height=\"37\" fill=\"#fff\"/><path fill=\"#000\" d=\"M4 4h7v1h-7zM14 4h3v1h-3zM19 4h2v1h-2zM22 4h3v1h-3zM26 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM14 5h2v1h-2zM21 5h1v1h-1zM26 5h1v1h-1zM32 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h4v1h-4zM18 6h1v1h-1zM20 6h1v1h-1zM23 6h1v1h-1zM26 6h1v1h-1zM28 6h3v1h-3zM32 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h1v1h-1zM16 7h1v1h-1zM21 7h2v1h-2zM24 7h1v1h-1zM26 7h1v1h-1zM28 7h3v1h-3zM32 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h2v1h-2zM16 8h4v1h-4zM21 8h4v1h-4zM26 8h1v1h-1zM28 8h3v1h-3zM32 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h2v1h-2zM17 9h5v1h-5zM24 9h1v1h-1zM26 9h1v1h-1zM32 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h7v1h-7zM12 11h1v1h-1zM14 11h4v1h-4zM23 11h2v1h-2zM4 12h1v1h-1zM6 12h5v1h-5zM13 12h2v1h-2zM18 12h4v1h-4zM23 12h1v1h-1zM26 12h5v1h-5zM4 13h2v1h-2zM7 13h1v1h-1zM11 13h1v1h-1zM13 13h1v1h-1zM16 13h1v1h-1zM20 13h9v1h-9zM32 13h1v1h-1zM4 14h2v1h-2zM7 14h1v1h-1zM10 14h2v1h-2zM14 14h2v1h-2zM19 14h2v1h-2zM4 15h1v1h-1zM6 15h1v1h-1zM11 15h1v1h-1zM15 15h1v1h-1zM18 15h3v1h-3zM22 15h3v1h-3zM27 15h1v1h-1zM29 15h1v1h-1zM31 15h1v1h-1zM5 16h1v1h-1zM10 16h6v1h-6zM21 16h1v1h-1zM23 16h1v1h-1zM29 16h2v1h-2zM4 17h3v1h-3zM15 17h1v1h-1zM17 17h2v1h-2zM20 17h1v1h-1zM22 17h2v1h-2zM26 17h1v1h-1zM28 17h1v1h-1zM32 17h1v1h-1zM9 18h3v1h-3zM13 18h1v1h-1zM17 18h3v1h-3zM24 18h4v1h-4zM29 18h2v1h-2zM8 19h1v1h-1zM12 19h1v1h-1zM15 19h1v1h-1zM17 19h1v1h-1zM24 19h2v1h-2zM27 19h2v1h-2zM31 19h1v1h-1zM6 20h2v1h-2zM9 20h4v1h-4zM14 20h3v1h-3zM18 20h4v1h-4zM27 20h1v1h-1zM29 20h2v1h-2zM4 21h1v1h-1zM6 21h1v1h-1zM9 21h1v1h-1zM11 21h4v1h-4zM16 21h1v1h-1zM20 21h1v1h-1zM22 21h7v1h-7zM30 21h1v1h-1zM32 21h1v1h-1zM4 22h1v1h-1zM9 22h8v1h-8zM19 22h3v1h-3zM25 22h1v1h-1zM27 22h1v1h-1zM30 22h1v1h-1zM4 23h1v1h-1zM6 23h3v1h-3zM11 23h4v1h-4zM18 23h3v1h-3zM24 23h1v1h-1zM27 23h2v1h-2zM31 23h1v1h-1zM4 24h1v1h-1zM10 24h1v1h-1zM12 24h4v1h-4zM19 24h1v1h-1zM21 24h1v1h-1zM23 24h6v1h-6zM30 24h3v1h-3zM12 25h4v1h-4zM17 25h2v1h-2zM20 25h1v1h-1zM22 25h1v1h-1zM24 25h1v1h-1zM28 25h5v1h-5zM4 26h7v1h-7zM13 26h1v1h-1zM15 26h1v1h-1zM17 26h3v1h-3zM22 26h3v1h-3zM26 26h1v1h-1zM28 26h3v1h-3zM4 27h1v1h-1zM10 27h1v1h-1zM12 27h4v1h-4zM17 27h1v1h-1zM19 27h2v1h-2zM23 27h2v1h-2zM28 27h1v1h-1zM32 27h1v1h-1zM4 28h1v1h-1zM6 28h3v1h-3zM10 28h1v1h-1zM12 28h3v1h-3zM18 28h4v1h-4zM24 28h5v1h-5zM30 28h2v1h-2zM4 29h1v1h-1zM6 29h3v1h-3zM10 29h1v1h-1zM12 29h2v1h-2zM17 29h1v1h-1zM20 29h3v1h-3zM27 29h1v1h-1zM29 29h4v1h-4zM4 30h1v1h-1zM6 30h3v1h-3zM10 30h1v1h-1zM12 30h2v1h-2zM16 30h2v1h-2zM19 30h2v1h-2zM25 30h7v1h-7zM4 31h1v1h-1zM10 31h1v1h-1zM15 31h2v1h-2zM20 31h1v1h-1zM22 31h3v1h-3zM26 31h2v1h-2zM29 31h1v1h-1zM31 31h1v1h-1zM4 32h7v1h-7zM12 32h1v1h-1zM16 32h1v1h-1zM18 32h1v1h-1zM21 32h3v1h-3zM27 32h4v1h-4z\"/></svg>",
+    "https://www.example.org/invite": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 37 37\" width=\"222\" height=\"222\" shape-rendering=\"crispEdges\"><rect width=\"37\" height=\"37\" fill=\"#fff\"/><path fill=\"#000\" d=\"M4 4h7v1h-7zM14 4h2v1h-2zM17 4h1v1h-1zM20 4h1v1h-1zM22 4h2v1h-2zM26 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM18 5h3v1h-3zM22 5h2v1h-2zM26 5h1v1h-1zM32 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM16 6h3v1h-3zM20 6h1v1h-1zM23 6h2v1h-2zM26 6h1v1h-1zM28 6h3v1h-3zM32 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM13 7h3v1h-3zM17 7h3v1h-3zM23 7h2v1h-2zM26 7h1v1h-1zM28 7h3v1h-3zM32 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h1v1h-1zM16 8h1v1h-1zM18 8h1v1h-1zM21 8h3v1h-3zM26 8h1v1h-1zM28 8h3v1h-3zM32 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM13 9h1v1h-1zM15 9h3v1h-3zM22 9h3v1h-3zM26 9h1v1h-1zM32 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h7v1h-7zM17 11h2v1h-2zM20 11h3v1h-3zM24 11h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM8 12h1v1h-1zM10 12h1v1h-1zM14 12h1v1h-1zM16 12h1v1h-1zM18 12h2v1h-2zM21 12h1v1h-1zM23 12h2v1h-2zM28 12h1v1h-1zM31 12h1v1h-1zM5 13h4v1h-4zM12 13h3v1h-3zM16 13h1v1h-1zM18 13h2v1h-2zM24 13h3v1h-3zM29 13h1v1h-1zM32 13h1v1h-1zM5 14h1v1h-1zM7 14h4v1h-4zM12 14h1v1h-1zM14 14h1v1h-1zM17 14h1v1h-1zM22 14h1v1h-1zM24 14h3v1h-3zM30 14h3v1h-3zM5 15h1v1h-1zM7 15h1v1h-1zM11 15h2v1h-2zM14 15h2v1h-2zM19 15h1v1h-1zM21 15h2v1h-2zM24 15h1v1h-1zM28 15h1v1h-1zM31 15h1v1h-1zM4 16h1v1h-1zM7 16h2v1h-2zM10 16h1v1h-1zM13 16h1v1h-1zM16 16h1v1h-1zM20 16h2v1h-2zM23 16h4v1h-4zM29 16h1v1h-1zM31 16h2v1h-2zM6 17h1v1h-1zM9 17h1v1h-1zM15 17h1v1h-1zM17 17h1v1h-1zM19 17h2v1h-2zM26 17h2v1h-2zM29 17h1v1h-1zM32 17h1v1h-1zM4 18h2v1h-2zM7 18h2v1h-2zM10 18h2v1h-2zM13 18h1v1h-1zM16 18h1v1h-1zM18 18h4v1h-4zM27 18h1v1h-1zM29 18h1v1h-1zM31 18h2v1h-2zM9 19h1v1h-1zM11 19h1v1h-1zM13 19h1v1h-1zM15 19h1v1h-1zM17 19h2v1h-2zM20 19h2v1h-2zM23 19h3v1h-3zM29 19h1v1h-1zM31 19h1v1h-1zM4 20h3v1h-3zM10 20h2v1h-2zM13 20h1v1h-1zM16 20h1v1h-1zM18 20h2v1h-2zM21 20h1v1h-1zM24 20h4v1h-4zM29 20h1v1h-1zM31 20h2v1h-2zM8 21h2v1h-2zM15 21h2v1h-2zM18 21h2v1h-2zM21 21h2v1h-2zM24 21h3v1h-3zM29 21h2v1h-2zM32 21h1v1h-1zM4 22h1v1h-1zM6 22h1v1h-1zM10 22h1v1h-1zM13 22h2v1h-2zM17 22h1v1h-1zM21 22h1v1h-1zM24 22h1v1h-1zM26 22h2v1h-2zM31 22h2v1h-2zM5 23h2v1h-2zM8 23h1v1h-1zM13 23h1v1h-1zM19 23h1v1h-1zM21 23h1v1h-1zM23 23h2v1h-2zM29 23h1v1h-1zM31 23h1v1h-1zM4 24h1v1h-1zM7 24h1v1h-1zM10 24h2v1h-2zM14 24h1v1h-1zM16 24h1v1h-1zM20 24h2v1h-2zM23 24h6v1h-6zM12 25h2v1h-2zM15 25h3v1h-3zM19 25h2v1h-2zM23 25h2v1h-2zM28 25h1v1h-1zM30 25h3v1h-3zM4 26h7v1h-7zM13 26h3v1h-3zM18 26h3v1h-3zM22 26h3v1h-3zM26 26h1v1h-1zM28 26h2v1h-2zM31 26h2v1h-2zM4 27h1v1h-1zM10 27h1v1h-1zM14 27h1v1h-1zM16 27h3v1h-3zM20 27h3v1h-3zM24 27h1v1h-1zM28 27h2v1h-2zM31 27h2v1h-2zM4 28h1v1h-1zM6 28h3v1h-3zM10 28h1v1h-1zM12 28h2v1h-2zM15 28h2v1h-2zM18 28h4v1h-4zM24 28h5v1h-5zM31 28h1v1h-1zM4 29h1v1h-1zM6 29h3v1h-3zM10 29h1v1h-1zM13 29h1v1h-1zM18 29h2v1h-2zM21 29h3v1h-3zM28 29h1v1h-1zM30 29h1v1h-1zM4 30h1v1h-1zM6 30h3v1h-3zM10 30h1v1h-1zM12 30h1v1h-1zM17 30h2v1h-2zM24 30h1v1h-1zM27 30h3v1h-3zM32 30h1v1h-1zM4 31h1v1h-1zM10 31h1v1h-1zM13 31h1v1h-1zM15 31h1v1h-1zM19 31h3v1h-3zM24 31h1v1h-1zM26 31h1v1h-1zM28 31h1v1h-1zM31 31h1v1h-1zM4 32h7v1h-7zM12 32h5v1h-5zM18 32h1v1h-1zM20 32h2v1h-2zM23 32h7v1h-7zM31 32h2v1h-2z\"/></svg>"
+  },
+  "root": {
+    "type": "PAGE",
+    "id": "settings_main",
+    "title": "Waze",
+    "children": [
+      {
+        "type": "PAGE",
+        "id": "map_display",
+        "title": "Map display",
+        "icon": 1,
+        "children": [
+          {
+            "type": "PAGE",
+            "id": "on_the_map",
+            "title": "On the map",
+            "icon": 1,
+            "children": [
+              {
+                "type": "PAGE",
+                "id": "reports",
+                "title": "Reports",
+                "icon": 5,
+                "children": [
+                  {
+                    "type": "PAGE",
+                    "id": "alert_on",
+                    "title": "Alert on",
+                    "icon": 4,
+                    "children": [
+                      {
+                        "type": "PAGE",
+                        "id": "cameras",
+                        "title": "Cameras",
+                        "icon": 3,
+                        "children": [
+                          {
+                            "type": "PAGE",
+                            "id": "speeding",
+                            "title": "Speeding and intersections",
+                            "icon": 5,
+                            "children": [
+                              {
+                                "type": "TOGGLE",
+                                "id": "show",
+                                "title": "Show on map",
+                                "checked": true,
+                                "path": "settings_main.map_display.on_the_map.reports.alert_on.cameras.speeding.show",
+                                "enabled": true
+                              },
+                              {
+                                "type": "TOGGLE",
+                                "id": "sound",
+                                "title": "Alert while driving",
+                                "checked": true,
+                                "subtitle": "Hear an alert when approaching a speed camera or a monitored intersection.",
+                                "path": "settings_main.map_display.on_the_map.reports.alert_on.cameras.speeding.sound",
+                                "enabled": true
+                              },
+                              {
+                                "type": "FREE_TEXT",
+                                "id": "note",
+                                "title": "Some camera alerts depend on the speed limit.",
+                                "path": "settings_main.map_display.on_the_map.reports.alert_on.cameras.speeding.note",
+                                "enabled": true
+                              }
+                            ],
+                            "path": "settings_main.map_display.on_the_map.reports.alert_on.cameras.speeding",
+                            "enabled": true
+                          },
+                          {
+                            "type": "TOGGLE",
+                            "id": "red_light",
+                            "title": "Red light cameras",
+                            "checked": true,
+                            "path": "settings_main.map_display.on_the_map.reports.alert_on.cameras.red_light",
+                            "enabled": true
+                          },
+                          {
+                            "type": "TOGGLE",
+                            "id": "mobile",
+                            "title": "Mobile cameras",
+                            "checked": false,
+                            "path": "settings_main.map_display.on_the_map.reports.alert_on.cameras.mobile",
+                            "enabled": true
+                          }
+                        ],
+                        "path": "settings_main.map_display.on_the_map.reports.alert_on.cameras",
+                        "enabled": true
+                      },
+                      {
+                        "type": "REPORT",
+                        "id": "hazard",
+                        "title": "Hazards",
+                        "icon": 5,
+                        "kind": "HazardReport",
+                        "activatable": true,
+                        "path": "settings_main.map_display.on_the_map.reports.alert_on.hazard",
+                        "enabled": true
+                      },
+                      {
+                        "type": "REPORT",
+                        "id": "accident",
+                        "title": "Accidents",
+                        "icon": 4,
+                        "kind": "AccidentReport",
+                        "phoneOnly": true,
+                        "path": "settings_main.map_display.on_the_map.reports.alert_on.accident",
+                        "enabled": true
+                      }
+                    ],
+                    "path": "settings_main.map_display.on_the_map.reports.alert_on",
+                    "enabled": true
+                  },
+                  {
+                    "type": "TOGGLE",
+                    "id": "names",
+                    "title": "Show reporter names",
+                    "checked": true,
+                    "path": "settings_main.map_display.on_the_map.reports.names",
+                    "enabled": true
+                  }
+                ],
+                "path": "settings_main.map_display.on_the_map.reports",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "traffic",
+                "title": "Traffic",
+                "checked": true,
+                "path": "settings_main.map_display.on_the_map.traffic",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "places",
+                "title": "Places",
+                "checked": false,
+                "path": "settings_main.map_display.on_the_map.places",
+                "enabled": true
+              }
+            ],
+            "path": "settings_main.map_display.on_the_map",
+            "enabled": true
+          },
+          {
+            "type": "TOGGLE",
+            "id": "speedometer",
+            "title": "Show speedometer",
+            "checked": false,
+            "subtitle": "Show the current speed on the map.",
+            "icon": 2,
+            "path": "settings_main.map_display.speedometer",
+            "enabled": true
+          },
+          {
+            "type": "TOGGLE",
+            "id": "speed_limit",
+            "title": "Always show speed limit",
+            "checked": true,
+            "path": "settings_main.map_display.speed_limit",
+            "enabled": true
+          },
+          {
+            "type": "SELECTOR",
+            "id": "theme",
+            "title": "Map colours",
+            "value": "Automatic",
+            "options": [
+              {
+                "id": "0",
+                "title": "Automatic",
+                "selected": true,
+                "enabled": true
+              },
+              {
+                "id": "1",
+                "title": "Day",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "2",
+                "title": "Night",
+                "selected": false,
+                "enabled": true
+              }
+            ],
+            "path": "settings_main.map_display.theme",
+            "enabled": true
+          },
+          {
+            "type": "CHOICE",
+            "id": "view",
+            "title": "Map view",
+            "options": [
+              {
+                "id": "0",
+                "title": "Auto",
+                "selected": true,
+                "enabled": true
+              },
+              {
+                "id": "1",
+                "title": "2D",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "2",
+                "title": "3D",
+                "selected": false,
+                "enabled": true
+              }
+            ],
+            "path": "settings_main.map_display.view",
+            "enabled": true
+          },
+          {
+            "type": "SEPARATOR",
+            "id": "split",
+            "title": "",
+            "path": "settings_main.map_display.split",
+            "enabled": true
+          },
+          {
+            "type": "TOGGLE",
+            "id": "zoom",
+            "title": "Auto zoom",
+            "checked": true,
+            "subtitle": "Adjust the map to keep the next turn in view.",
+            "path": "settings_main.map_display.zoom",
+            "enabled": true
+          },
+          {
+            "type": "TOGGLE",
+            "id": "hebrew",
+            "title": "הצגת שמות רחובות במפה",
+            "subtitle": "הצגת שמות הרחובות והכבישים הקרובים לאורך המסלול, גם כשהמפה מתקרבת לצומת הבא.",
+            "checked": true,
+            "path": "settings_main.map_display.hebrew",
+            "enabled": true
+          },
+          {
+            "type": "SELECTOR",
+            "id": "cars",
+            "title": "Car icon",
+            "value": "Arrow",
+            "options": [
+              {
+                "id": "arrow",
+                "title": "Arrow",
+                "enabled": true,
+                "selected": true,
+                "icon": 1
+              }
+            ],
+            "path": "settings_main.map_display.cars",
+            "enabled": true
+          }
+        ],
+        "path": "settings_main.map_display",
+        "enabled": true
+      },
+      {
+        "type": "PAGE",
+        "id": "voice",
+        "title": "Voice & sound",
+        "icon": 2,
+        "children": [
+          {
+            "type": "SELECTOR",
+            "id": "waze_voice",
+            "title": "Current voice",
+            "value": "English (US) - Amy",
+            "path": "settings_main.voice.waze_voice",
+            "enabled": true,
+            "options": [
+              {
+                "id": "amy",
+                "title": "English (US) - Amy",
+                "subtitle": "Including street names",
+                "enabled": true,
+                "selected": true
+              }
+            ]
+          },
+          {
+            "type": "SLIDER",
+            "id": "volume",
+            "title": "Guidance volume",
+            "min": 0,
+            "max": 100,
+            "value": 65,
+            "step": 5,
+            "unit": "%",
+            "path": "settings_main.voice.volume",
+            "enabled": true
+          },
+          {
+            "type": "CHOICE",
+            "id": "sound",
+            "title": "Sound",
+            "options": [
+              {
+                "id": "0",
+                "title": "On",
+                "selected": true,
+                "enabled": true
+              },
+              {
+                "id": "1",
+                "title": "Alerts only",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "2",
+                "title": "Off",
+                "selected": false,
+                "enabled": true
+              }
+            ],
+            "path": "settings_main.voice.sound",
+            "enabled": true
+          },
+          {
+            "type": "SELECTOR",
+            "id": "language",
+            "title": "Voice language",
+            "value": "English (US)",
+            "options": [
+              {
+                "id": "0",
+                "title": "English (US)",
+                "selected": true,
+                "enabled": true
+              },
+              {
+                "id": "1",
+                "title": "English (UK)",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "2",
+                "title": "Deutsch",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "3",
+                "title": "Italiano",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "4",
+                "title": "עברית",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "5",
+                "title": "Español",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "6",
+                "title": "Português",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "7",
+                "title": "Français",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "8",
+                "title": "Nederlands",
+                "selected": false,
+                "enabled": true
+              },
+              {
+                "id": "9",
+                "title": "Svenska",
+                "selected": false,
+                "enabled": true
+              }
+            ],
+            "path": "settings_main.voice.language",
+            "enabled": true
+          },
+          {
+            "type": "CUSTOM",
+            "id": "preview",
+            "title": "Play a sample",
+            "kind": "VoicePreview",
+            "activatable": true,
+            "path": "settings_main.voice.preview",
+            "enabled": true
+          },
+          {
+            "type": "CUSTOM",
+            "id": "record",
+            "title": "Record a voice",
+            "kind": "VoicePicker",
+            "activatable": false,
+            "phoneOnly": true,
+            "path": "settings_main.voice.record",
+            "enabled": true
+          }
+        ],
+        "path": "settings_main.voice",
+        "enabled": true
+      },
+      {
+        "type": "PAGE",
+        "id": "navigation",
+        "title": "Navigation",
+        "icon": 3,
+        "children": [
+          {
+            "type": "TOGGLE",
+            "id": "ferries",
+            "title": "Avoid ferries",
+            "checked": false,
+            "subtitle": "This change will be refused.",
+            "path": "settings_main.navigation.ferries",
+            "enabled": true
+          },
+          {
+            "type": "TOGGLE",
+            "id": "tolls",
+            "title": "Avoid toll roads",
+            "checked": false,
+            "subtitle": "This change will time out.",
+            "path": "settings_main.navigation.tolls",
+            "enabled": true
+          },
+          {
+            "type": "TOGGLE",
+            "id": "freeways",
+            "title": "Avoid freeways",
+            "checked": false,
+            "path": "settings_main.navigation.freeways",
+            "enabled": true
+          },
+          {
+            "type": "GROUP",
+            "id": "routes",
+            "title": "Route preferences",
+            "children": [
+              {
+                "type": "CHOICE",
+                "id": "dirt",
+                "title": "Unpaved roads",
+                "options": [
+                  {
+                    "type": "CHOICE_OPTION",
+                    "id": "0",
+                    "title": "Allow",
+                    "selected": true,
+                    "enabled": true
+                  },
+                  {
+                    "type": "CHOICE_OPTION",
+                    "id": "1",
+                    "title": "Avoid long stretches of unpaved roads",
+                    "selected": false,
+                    "enabled": true
+                  },
+                  {
+                    "type": "CHOICE_OPTION",
+                    "id": "2",
+                    "title": "Avoid completely",
+                    "selected": false,
+                    "enabled": true
+                  }
+                ],
+                "path": "settings_main.navigation.routes.dirt",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "turns",
+                "title": "Avoid difficult intersections",
+                "checked": false,
+                "enabled": false,
+                "path": "settings_main.navigation.routes.turns"
+              }
+            ],
+            "path": "settings_main.navigation.routes",
+            "enabled": true
+          },
+          {
+            "type": "PAGE",
+            "id": "camera_link",
+            "title": "Camera alerts",
+            "link": "settings_main.map_display.on_the_map.reports.alert_on.cameras",
+            "path": "settings_main.navigation.camera_link",
+            "enabled": true
+          },
+          {
+            "type": "PAGE",
+            "id": "subscriptions",
+            "title": "Toll and HOV passes",
+            "children": [
+              {
+                "type": "GROUP",
+                "id": "owned",
+                "title": "Passes you own",
+                "children": [
+                  {
+                    "type": "TOGGLE",
+                    "id": "pass3",
+                    "title": "Sample pass 3",
+                    "checked": true,
+                    "confirmOff": {
+                      "title": "Remove pass?",
+                      "message": "Waze stops using this pass in your routes.",
+                      "confirm": "Remove",
+                      "cancel": "Cancel"
+                    },
+                    "path": "settings_main.navigation.subscriptions.owned.pass3",
+                    "enabled": true
+                  }
+                ],
+                "path": "settings_main.navigation.subscriptions.owned",
+                "enabled": true
+              },
+              {
+                "type": "GROUP",
+                "id": "area",
+                "title": "Local passes",
+                "children": [
+                  {
+                    "type": "TOGGLE",
+                    "id": "pass1",
+                    "title": "Sample pass 1",
+                    "checked": false,
+                    "path": "settings_main.navigation.subscriptions.area.pass1",
+                    "enabled": true
+                  }
+                ],
+                "path": "settings_main.navigation.subscriptions.area",
+                "enabled": true
+              },
+              {
+                "type": "PAGE",
+                "id": "all_passes",
+                "title": "All passes",
+                "children": [
+                  {
+                    "type": "SEARCH_BAR",
+                    "id": "search",
+                    "hint": "Search passes",
+                    "path": "settings_main.navigation.subscriptions.all_passes.search",
+                    "enabled": true
+                  }
+                ],
+                "path": "settings_main.navigation.subscriptions.all_passes",
+                "enabled": true
+              }
+            ],
+            "path": "settings_main.navigation.subscriptions",
+            "enabled": true
+          }
+        ],
+        "path": "settings_main.navigation",
+        "enabled": true
+      },
+      {
+        "type": "PAGE",
+        "id": "general",
+        "title": "General",
+        "icon": 6,
+        "children": [
+          {
+            "type": "SELECTOR",
+            "id": "units",
+            "title": "Units",
+            "value": "Kilometers",
+            "options": [
+              {
+                "id": "0",
+                "title": "Kilometers",
+                "selected": true,
+                "enabled": true
+              },
+              {
+                "id": "1",
+                "title": "Miles",
+                "selected": false,
+                "enabled": true
+              }
+            ],
+            "path": "settings_main.general.units",
+            "enabled": true
+          },
+          {
+            "type": "PAGE",
+            "id": "countries",
+            "title": "Areas",
+            "icon": 1,
+            "children": [
+              {
+                "type": "SEARCH_BAR",
+                "id": "filter",
+                "title": "Search areas",
+                "path": "settings_main.general.countries.filter",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "israel",
+                "title": "Israel",
+                "checked": false,
+                "path": "settings_main.general.countries.israel",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "italy",
+                "title": "Italy",
+                "checked": false,
+                "path": "settings_main.general.countries.italy",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "iceland",
+                "title": "Iceland",
+                "checked": false,
+                "path": "settings_main.general.countries.iceland",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "india",
+                "title": "India",
+                "checked": false,
+                "path": "settings_main.general.countries.india",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "ireland",
+                "title": "Ireland",
+                "checked": false,
+                "path": "settings_main.general.countries.ireland",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "spain",
+                "title": "Spain",
+                "checked": false,
+                "path": "settings_main.general.countries.spain",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "france",
+                "title": "France",
+                "checked": false,
+                "path": "settings_main.general.countries.france",
+                "enabled": true
+              },
+              {
+                "type": "TOGGLE",
+                "id": "sweden",
+                "title": "Sweden",
+                "checked": false,
+                "path": "settings_main.general.countries.sweden",
+                "enabled": true
+              }
+            ],
+            "path": "settings_main.general.countries",
+            "enabled": true
+          },
+          {
+            "type": "TOGGLE",
+            "id": "updates",
+            "title": "Download updates over Wi-Fi only",
+            "checked": true,
+            "path": "settings_main.general.updates",
+            "enabled": true
+          },
+          {
+            "type": "FREE_TEXT",
+            "id": "info",
+            "title": "Changes to your preferences apply to Waze on this device.",
+            "path": "settings_main.general.info",
+            "enabled": true
+          }
+        ],
+        "path": "settings_main.general",
+        "enabled": true
+      },
+      {
+        "type": "PAGE",
+        "id": "vehicle",
+        "title": "Vehicle details",
+        "icon": 5,
+        "children": [
+          {
+            "type": "CARD_SELECTOR",
+            "id": "kind",
+            "title": "Vehicle type",
+            "options": [
+              {
+                "id": "0",
+                "title": "Private",
+                "selected": true,
+                "enabled": true,
+                "icon": 1
+              },
+              {
+                "id": "1",
+                "title": "Taxi",
+                "selected": false,
+                "enabled": true,
+                "icon": 2
+              },
+              {
+                "id": "2",
+                "title": "Motorcycle",
+                "selected": false,
+                "enabled": true,
+                "icon": 3
+              },
+              {
+                "id": "3",
+                "title": "Electric",
+                "selected": false,
+                "enabled": true,
+                "icon": 4
+              }
+            ],
+            "path": "settings_main.vehicle.kind",
+            "enabled": true
+          },
+          {
+            "type": "EDIT_TEXT",
+            "id": "plate",
+            "title": "License plate",
+            "text": "12-345-67",
+            "hint": "Enter a license plate",
+            "maxLength": 12,
+            "subtitle": "Use the plate number for this vehicle.",
+            "path": "settings_main.vehicle.plate",
+            "enabled": true
+          },
+          {
+            "type": "PAGE",
+            "id": "avoid",
+            "title": "Navigation preferences",
+            "link": "settings_main.navigation",
+            "path": "settings_main.vehicle.avoid",
+            "enabled": true
+          }
+        ],
+        "path": "settings_main.vehicle",
+        "enabled": true
+      },
+      {
+        "type": "PAGE",
+        "id": "account",
+        "title": "Account and login",
+        "icon": 4,
+        "children": [
+          {
+            "type": "USER_IMAGE",
+            "id": "photo",
+            "title": "My profile",
+            "icon": 3,
+            "path": "settings_main.account.photo",
+            "enabled": true
+          },
+          {
+            "type": "CUSTOM",
+            "id": "login",
+            "title": "Log in to Waze",
+            "kind": "Account",
+            "login": true,
+            "flow": "login",
+            "path": "settings_main.account.login",
+            "enabled": true
+          },
+          {
+            "type": "CUSTOM",
+            "id": "account",
+            "title": "Manage account",
+            "kind": "Account",
+            "activatable": false,
+            "phoneOnly": true,
+            "path": "settings_main.account.account",
+            "enabled": true
+          },
+          {
+            "type": "CUSTOM",
+            "id": "unsupported",
+            "title": "Driver profile",
+            "kind": "Profile",
+            "activatable": false,
+            "path": "settings_main.account.unsupported",
+            "enabled": true
+          },
+          {
+            "type": "PAGE",
+            "id": "recent",
+            "title": "Recent locations",
+            "children": [
+              {
+                "type": "CUSTOM",
+                "kind": "PLACE",
+                "id": "place1",
+                "title": "Central Station",
+                "subtitle": "1 Station Square",
+                "activatable": false,
+                "actions": [
+                  {
+                    "id": "remove",
+                    "title": "Remove",
+                    "confirm": {
+                      "title": "Remove location from your phone?",
+                      "message": "If you’ve driven to this location, it’s also saved in your navigation history.",
+                      "confirm": "Remove",
+                      "cancel": "Cancel"
+                    }
+                  }
+                ],
+                "path": "settings_main.account.recent.place1",
+                "enabled": true
+              },
+              {
+                "type": "CUSTOM",
+                "kind": "PLACE",
+                "id": "place2",
+                "title": "שוק הכרמל",
+                "subtitle": "הכרמל, תל אביב",
+                "activatable": false,
+                "actions": [
+                  {
+                    "id": "remove",
+                    "title": "Remove",
+                    "confirm": {
+                      "title": "Remove location from your phone?",
+                      "message": "If you’ve driven to this location, it’s also saved in your navigation history.",
+                      "confirm": "Remove",
+                      "cancel": "Cancel"
+                    }
+                  }
+                ],
+                "path": "settings_main.account.recent.place2",
+                "enabled": true
+              },
+              {
+                "type": "CUSTOM",
+                "kind": "PLACE",
+                "id": "place3",
+                "title": "A sample place with a name that needs more than one line",
+                "subtitle": "12 A street with a long name, a town with a long name",
+                "activatable": false,
+                "actions": [
+                  {
+                    "id": "remove",
+                    "title": "Remove",
+                    "confirm": {
+                      "title": "Remove location from your phone?",
+                      "message": "If you’ve driven to this location, it’s also saved in your navigation history.",
+                      "confirm": "Remove",
+                      "cancel": "Cancel"
+                    }
+                  }
+                ],
+                "path": "settings_main.account.recent.place3",
+                "enabled": true
+              }
+            ],
+            "path": "settings_main.account.recent",
+            "enabled": true
+          },
+          {
+            "type": "CUSTOM",
+            "kind": "ACTION",
+            "id": "clear_calendars",
+            "title": "Remove saved addresses",
+            "activatable": true,
+            "confirm": {
+              "title": "Remove saved addresses",
+              "message": "Are you sure?",
+              "confirm": "Clear all",
+              "cancel": "Cancel"
+            },
+            "path": "settings_main.account.clear_calendars",
+            "enabled": true
+          },
+          {
+            "type": "CUSTOM",
+            "kind": "LINK",
+            "id": "terms",
+            "title": "Terms of Use",
+            "pageTitle": "Terms",
+            "url": "https://www.example.org/legal/terms",
+            "activatable": false,
+            "path": "settings_main.account.terms",
+            "enabled": true
+          },
+          {
+            "type": "CUSTOM",
+            "kind": "LINK",
+            "id": "invite",
+            "title": "Invite a friend",
+            "url": "https://www.example.org/invite",
+            "text": "Get driving directions that avoid traffic: www.example.org/invite",
+            "activatable": false,
+            "path": "settings_main.account.invite",
+            "enabled": true
+          }
+        ],
+        "path": "settings_main.account",
+        "enabled": true
+      },
+      {
+        "type": "PAGE",
+        "id": "cameras",
+        "title": "Camera alerts",
+        "link": "settings_main.map_display.on_the_map.reports.alert_on.cameras",
+        "path": "settings_main.cameras",
+        "enabled": true
+      }
+    ],
+    "path": "settings_main",
+    "enabled": true
+  }
+}

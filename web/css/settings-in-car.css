@@ -199,6 +199,15 @@
 #page-settings.in-car .sheet { border-radius: 7px; }
 #page-settings.in-car .sheet-head { flex-direction: row-reverse; }
 #page-settings.in-car .sheet-head h2 { text-align: center; padding-inline-end: 48px; }
+#page-settings.in-car .waze-tree .sheet-head h2 { padding-inline-end: 28px; }
+#page-settings.in-car .waze-tree .waze-app-sub { font-size: 17px; font-weight: 650; }
+#page-settings.in-car .waze-tree .row:has(> .row-control > .row-tap) { padding-block: 10px; }
+#page-settings.in-car .waze-tree .row:has(> .row-control > .toggle) + .waze-app-message { --tree-switch-indent: 70px; }
+#page-settings.in-car .waze-tree .row:has(> .row-control > .toggle):not(:has(.row-detail)) {
+  align-items: center;
+}
+#page-settings.in-car .waze-tree .row:not(:has(.row-detail)) > .row-control:has(> .toggle) { margin: 0; }
+#page-settings.in-car .tree-ask-box { border-radius: 7px; }
 #page-settings.in-car .toast { pointer-events: none; }
 #page-settings.in-car:has(.sheet) .toast { display: none; }
 #page-settings.in-car .slider-wrap { min-width: 0; }
@@ -274,6 +283,7 @@
   #page-settings.in-car .rail-item { padding-inline: 8px; gap: 8px; }
 }
 @media (max-width: 600px) {
+  #page-settings.in-car .waze-tree .sheet-head h2 { padding-inline-end: 0; text-align: start; }
   #page-settings.in-car .bar { grid-template-columns: auto minmax(0, 1fr) auto; }
   #page-settings.in-car .bar-end { grid-column: 3; }
   #page-settings.in-car .bar-title { font-size: 17px; }

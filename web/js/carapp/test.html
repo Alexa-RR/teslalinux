@@ -12,7 +12,14 @@
      usFast), speedo=both|limit|off, at=bottomRight|topLeft (its position), shot=1 (the display alone at 1:1, for screenshots),
      view=settings (a template drawn as the settings page's "Waze's settings" group, carapp-settings-view.js,
      with a stand-in for the car controller: the settings samples' screen stacks give the depth, a
-     sub-screen opens in a sheet; driving=1 caps the lists as the car's restrictions do). -->
+     sub-screen opens in a sheet; driving=1 caps the lists as the car's restrictions do).
+     view=settingstree (the whole settings tree; layout=car for In-car, driving=1 for restrictions,
+     tree=live for a local settings-tree.json and settings-icons.json capture,
+     tree=pending for a slow first load, tree=unsupported|silent for the car settings fallback,
+     delay=800 for a slower change, lists=loading|error for the voices and the cars,
+     qr=none for a device that cannot make a code).
+     Account and login: use a test address and code 012345. login=error|confirm|unsupported|phone
+     for extra screens, guest=1 for the guest PIN screen. -->
 <style>
   @font-face { font-family: "Roboto"; src: url("../../fonts/Roboto-Regular.ttf"); }
   @font-face { font-family: "Material Icons"; src: url("../../fonts/MaterialIcons-Regular.otf"); }
@@ -67,6 +74,11 @@
 <script src="carapp-renderer.js"></script>
 <script src="carapp-speedometer.js"></script>
 <script src="carapp-settings-view.js"></script>
+<script src="carapp-controller.js"></script>
+<script src="carapp-login.js"></script>
+<script src="carapp-settings-tree.js"></script>
+<script src="../settings/settings-controller.js"></script>
+<script src="test-settings-tree.js"></script>
 <script>
   "use strict";
   // icons 0-21 of the test templates (0: the app icon): simple shapes drawn here (the real ones
@@ -110,6 +122,7 @@
   }
   const log = (m) => { const l = document.getElementById("log"); l.textContent = JSON.stringify(m) + "\n" + l.textContent; };
   const params = new URLSearchParams(location.search);
+  TLCarApp.start = () => {}; // the test page never connects to the device
   const shot = params.get("shot") === "1";
   document.body.classList.toggle("shot", shot);
   // size=WxH: another car display (a Pi's 1088x832 or 832x608), dpi=N its density
@@ -128,6 +141,7 @@
   }
   window.addEventListener("resize", fit);
   Promise.all([fetch("host-style.json").then((r) => r.json()), fetch("test-templates.json").then((r) => r.json())]).then(([style, data]) => {
+    if (params.get("view") === "settingstree") return testSettingsTree(params, data, log);
     const popups = document.getElementById("popups");
     const r = new TLCarAppRenderer(document.getElementById("templates"), style,
       { send: log, icon: iconUrl, iconIsGlyph: (id) => GLYPHS.has(id), density: Number(params.get("dpi")) || data.density });
